@@ -1,13 +1,47 @@
-// Scorched Guns para o Horizon: esqueleto no formato novo (impl Hooks), sem logica ainda.
+// Scorched Guns para o Horizon: a Gun Bench (bancada de montagem) no formato novo de mods nativos.
+// A forma do registro segue o "machine sample" do projeto Horizon.
+
+mod bench;
 
 use mod_api::*;
 
+pub const BENCH: &str = "scguns:gun_bench";
+pub const MENU: &str = "scguns:gun_bench";
+
 #[derive(Default)]
-struct Mod;
+struct ScGuns {
+    recipes: std::sync::Arc<bench::BenchRecipes>,
+}
 
 #[mod_api::horizon_mod]
-impl Hooks for Mod {
-    fn player_logged_in(&self, host: &mut dyn ServerHost, event: &mut PlayerLoggedInEvent<'_>) {
-        let _ = (host, event);
+impl Hooks for ScGuns {
+    fn server_about_to_start(&self, _: &mut dyn ServerHost, _: &mut ServerAboutToStartEvent) {
+        self.recipes.clear();
+    }
+
+    fn datapack_sync(&self, host: &mut dyn ServerHost, _: &mut DatapackSyncEvent<'_>) {
+        self.recipes.publish(host);
+    }
+
+    fn server_stopped(&self, _: &mut dyn ServerHost, _: &mut ServerStoppedEvent) {
+        self.recipes.clear();
+    }
+
+    fn register(&self, registrar: &mut dyn Registrar, _: &RegistrationContext) {
+        let block = registrar.block_key(BENCH);
+        registrar.block_container(&block, bench::container());
+        let bench_type = registrar
+            .block_entity_type("gun_bench")
+            .blocks(&[BENCH])
+            .build();
+        registrar
+            .block_entity_part(
+                &bench_type,
+                bench::GunBench {
+                    recipes: self.recipes.clone(),
+                },
+            )
+            .expect("native block entity type");
+        let _ = registrar.menu_part(MENU, bench::BenchMenu);
     }
 }
