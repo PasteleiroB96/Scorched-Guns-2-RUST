@@ -123,7 +123,20 @@ pub struct GunBench {
 }
 
 #[mod_api::horizon_part]
-impl BlockPart for GunBench {}
+impl BlockPart for GunBench {
+    // A bancada vira de frente para quem a coloca: a direcao sai do yaw do jogador (0 = ele olha para o
+    // sul, entao a frente do bloco aponta para o norte).
+    fn state_for_placement(
+        &self,
+        host: &dyn LevelHost,
+        event: &mut StateForPlacementEvent<'_>,
+    ) -> Option<Option<BlockState>> {
+        let quarter = ((event.context.yaw / 90.0 + 0.5).floor() as i32).rem_euclid(4) as usize;
+        let facing = ["north", "east", "south", "west"][quarter];
+        host.state_with_property(event.state, "facing", facing)
+            .map(Some)
+    }
+}
 
 #[mod_api::horizon_part]
 impl BlockEntityPart for GunBench {
