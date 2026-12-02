@@ -2,15 +2,18 @@
 // A forma do registro segue o "machine sample" do projeto Horizon.
 
 mod bench;
+mod blueprint;
 
 use mod_api::*;
 
 pub const BENCH: &str = "scguns:gun_bench";
 pub const MENU: &str = "scguns:gun_bench";
+pub const BLUEPRINT: &str = "scguns:antique_blueprint";
 
 #[derive(Default)]
 struct ScGuns {
     recipes: std::sync::Arc<bench::BenchRecipes>,
+    views: std::sync::Arc<blueprint::Views>,
 }
 
 #[mod_api::horizon_mod]
@@ -25,6 +28,11 @@ impl Hooks for ScGuns {
 
     fn server_stopped(&self, _: &mut dyn ServerHost, _: &mut ServerStoppedEvent) {
         self.recipes.clear();
+    }
+
+    // Um clique no menu do Projeto Antigo (Anterior, Proxima, Definir receita).
+    fn menu_clicked(&self, host: &mut dyn ServerHost, event: &mut MenuClickedEvent) {
+        blueprint::clicked(host, &self.views, event.uuid, event.window, event.slot);
     }
 
     fn register(&self, registrar: &mut dyn Registrar, _: &RegistrationContext) {
@@ -43,5 +51,12 @@ impl Hooks for ScGuns {
             )
             .expect("native block entity type");
         let _ = registrar.menu_part(MENU, bench::BenchMenu);
+        let blueprint_item = registrar.item_key(BLUEPRINT);
+        registrar.item_part(
+            blueprint_item,
+            blueprint::Blueprint {
+                views: self.views.clone(),
+            },
+        );
     }
 }

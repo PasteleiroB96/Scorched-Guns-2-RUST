@@ -34,11 +34,11 @@ pub fn container() -> ModContainer {
     }
 }
 
-struct Def {
-    result: &'static str,
-    count: u32,
-    blueprint: &'static str,
-    needs: [Option<&'static str>; INPUTS],
+pub(crate) struct Def {
+    pub(crate) result: &'static str,
+    pub(crate) count: u32,
+    pub(crate) blueprint: &'static str,
+    pub(crate) needs: [Option<&'static str>; INPUTS],
 }
 
 // Gerado das receitas do mod original (scguns:gun_bench): cada espaco pede exatamente o que a receita diz.
@@ -49,6 +49,11 @@ static DEFS: &[Def] = &[
     Def { result: "scguns:blunderbuss", count: 1, blueprint: "scguns:antique_blueprint", needs: [None, None, Some("minecraft:stone"), None, Some("minecraft:flint"), Some("minecraft:cobblestone"), Some("scguns:stone_gun_barrel"), Some("scguns:stone_gun_barrel"), Some("#minecraft:planks"), Some("#minecraft:planks")] },
     Def { result: "scguns:doublet", count: 1, blueprint: "scguns:antique_blueprint", needs: [None, None, Some("minecraft:stone"), Some("scguns:stone_gun_barrel"), Some("minecraft:flint"), Some("minecraft:cobblestone"), Some("minecraft:stone"), Some("scguns:stone_gun_barrel"), Some("#minecraft:planks"), Some("#minecraft:planks")] },
 ];
+
+// As receitas que a bancada conhece, para o Projeto Antigo mostrar.
+pub(crate) fn defs() -> &'static [Def] {
+    DEFS
+}
 
 struct Recipe {
     blueprint: Ingredient,
