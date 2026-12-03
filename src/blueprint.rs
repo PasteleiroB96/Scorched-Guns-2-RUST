@@ -125,13 +125,27 @@ fn open(host: &mut dyn ServerHost, views: &Views, uuid: u128, hand: Hand, page: 
     }
 }
 
-// Grava a receita escolhida dentro do projeto que o jogador segura.
+// Tudo o que o item ja guarda em custom_data (a receita antiga, dados de outros mods...).
+fn stored_data(stack: &ItemStack) -> Compound {
+    let Some(components) = stack.components() else {
+        return Compound::new();
+    };
+    let nbt = components.as_nbt();
+    match nbt.get(&"minecraft:custom_data".into()) {
+        Some(Tag::Compound(data)) => data.clone(),
+        _ => Compound::new(),
+    }
+}
+
+// Grava a receita escolhida dentro do projeto que o jogador segura, sem apagar o resto do custom_data.
+// Escreve direto no espaco do inventario: no Criativo, retirar e colocar com ItemPlace nao tira o item
+// antigo e ainda cria uma copia, entao o projeto era duplicado em vez de atualizado.
 fn save(host: &mut dyn ServerHost, uuid: u128, hand: Hand, result: &str) {
     let place = ItemPlace::PlayerHand { player: uuid, hand };
     let Some(old) = place.stack(host) else {
         return;
     };
-    let mut data = Compound::new();
+    let mut data = stored_data(&old);
     data.insert("recipe".into(), Tag::String(result.into()));
     let mut patch = Compound::new();
     patch.insert("minecraft:custom_data".into(), Tag::Compound(data));
@@ -139,17 +153,18 @@ fn save(host: &mut dyn ServerHost, uuid: u128, hand: Hand, result: &str) {
     if new.apply_components(&patch).is_err() {
         return;
     }
-    let old_resource = ItemResource::of(&old);
-    let new_resource = ItemResource::of(&new);
-    let _ = host.transaction(|host, tx| {
-        if place.extract(host, tx, &old_resource, 1) != 1 {
-            return Err(());
-        }
-        if place.insert(host, tx, &new_resource, 1) != 1 {
-            return Err(());
-        }
-        Ok(())
-    });
+    let Some(player) = host.player(uuid) else {
+        return;
+    };
+    // Espacos do inventario: 0 a 8 e a barra de atalhos, 40 e a mao secundaria.
+    let slot = match hand {
+        Hand::Main => match host.player_selected_slot(player) {
+            Some(selected) => selected as u32,
+            None => return,
+        },
+        Hand::Off => 40,
+    };
+    let _ = host.player_set_inventory_slot(player, slot, Some(new));
 }
 
 // Um clique no menu: Anterior, Proxima ou Definir receita.
