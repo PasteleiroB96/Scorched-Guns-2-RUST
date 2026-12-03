@@ -138,8 +138,9 @@ fn stored_data(stack: &ItemStack) -> Compound {
 }
 
 // Grava a receita escolhida dentro do projeto que o jogador segura, sem apagar o resto do custom_data.
-// Usa ItemPlace::edit, que altera o item da mao no lugar. Retirar e colocar nao serve no Criativo: o jogo
-// trata a mao como infinita, entao o projeto antigo ficava e uma copia nova aparecia.
+// Escreve direto no espaco do inventario do jogador (player.set_inventory_slot). Retirar e colocar com
+// ItemPlace::PlayerHand nao serve no Criativo: o jogo trata a mao como infinita, entao o projeto antigo
+// ficava e uma copia nova aparecia (o ItemPlace::edit desta versao do jogo tambem cai nesse caminho).
 fn save(host: &mut dyn ServerHost, uuid: u128, hand: Hand, result: &str) {
     let place = ItemPlace::PlayerHand { player: uuid, hand };
     let Some(old) = place.stack(host) else {
@@ -149,21 +150,22 @@ fn save(host: &mut dyn ServerHost, uuid: u128, hand: Hand, result: &str) {
     data.insert("recipe".into(), Tag::String(result.into()));
     let mut patch = Compound::new();
     patch.insert("minecraft:custom_data".into(), Tag::Compound(data));
-    // Testa o patch numa copia: se for recusado, nada e gravado.
-    let mut check = old.clone();
-    if check.apply_components(&patch).is_err() {
+    let mut new = old.clone();
+    if new.apply_components(&patch).is_err() {
         return;
     }
-    let _ = host.transaction(|host, tx| {
-        let edited = place.edit(host, tx, |stack| {
-            let _ = stack.apply_components(&patch);
-        });
-        if edited {
-            Ok(())
-        } else {
-            Err(())
-        }
-    });
+    let Some(player) = host.player(uuid) else {
+        return;
+    };
+    // Numeros do inventario: 0 a 8 e a barra de atalhos, 40 e a mao secundaria.
+    let slot = match hand {
+        Hand::Main => match player.selected_slot(host) {
+            Some(selected) => selected as u32,
+            None => return,
+        },
+        Hand::Off => 40,
+    };
+    let _ = player.set_inventory_slot(host, slot, Some(new));
 }
 
 // Um clique no menu: Anterior, Proxima ou Definir receita.
