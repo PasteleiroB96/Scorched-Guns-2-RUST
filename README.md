@@ -2,7 +2,7 @@
 
 Port do **Scorched Guns 2** (Ribs498 e equipe) para o **Horizon** (Minecraft Rust Edition, Minecraft 26.3).
 
-**Versão 0.4.2 — nível Antigo, ainda sem tiro.**
+**Versão 0.4.3 — nível Antigo, ainda sem tiro.**
 
 ## O que já funciona
 
@@ -45,5 +45,6 @@ Sons CC0. Texturas e modelos pertencem aos autores originais.
 
 ## Histórico de versões
 
-- **0.4.2:** Pólvora e Bala agora usa Punhado de Pólvora (como no original); receita de 6 Punhados em 1 pólvora; Shift+clique manda o Projeto Antigo para o espaço dele na bancada; "Definir receita" preserva os outros dados do item e passou a gravar no lugar (ajuste para o Modo Criativo).
+- **0.4.3:** Modo Criativo: "Definir receita" não cria mais um Projeto Antigo duplicado (grava direto no espaço do inventário).
+- **0.4.2:** Pólvora e Bala agora usa Punhado de Pólvora (como no original); receita de 6 Punhados em 1 pólvora; Shift+clique manda o Projeto Antigo para o espaço dele na bancada; "Definir receita" preserva os outros dados do item.
 - **0.4.1:** Bancada de Armas, Projeto Antigo, munição e as 5 armas do nível Antigo.
