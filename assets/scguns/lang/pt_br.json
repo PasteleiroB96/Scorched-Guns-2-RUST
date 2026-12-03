@@ -10,5 +10,6 @@
   "item.scguns.blunderbuss": "Bacamarte",
   "item.scguns.doublet": "Duplete",
   "block.scguns.gun_bench": "Bancada de Armas",
-  "container.scguns.gun_bench": "Bancada de Armas"
+  "container.scguns.gun_bench": "Bancada de Armas",
+  "item.scguns.gunpowder_dust": "Punhado de Pólvora"
 }

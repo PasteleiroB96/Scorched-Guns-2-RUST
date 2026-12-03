@@ -10,5 +10,6 @@
   "item.scguns.blunderbuss": "Blunderbuss",
   "item.scguns.doublet": "Doublet",
   "block.scguns.gun_bench": "Gun Bench",
-  "container.scguns.gun_bench": "Gun Bench"
+  "container.scguns.gun_bench": "Gun Bench",
+  "item.scguns.gunpowder_dust": "Gunpowder Dust"
 }
