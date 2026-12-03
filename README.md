@@ -2,14 +2,19 @@
 
 Port do **Scorched Guns 2** (Ribs498 e equipe) para o **Horizon** (Minecraft Rust Edition, Minecraft 26.3).
 
-**Versão 0.4.4 — nível Antigo, ainda sem tiro.**
+**Versão 0.4.2 — nível Antigo, ainda sem tiro.**
 
 ## O que já funciona
 
-- **Itens:** Projeto Antigo, Cano de Pedra, Seixos, Punhado de Pólvora (ainda não testado), Pólvora e Bala e Metralha.
+- **Itens:** Projeto Antigo, Cano de Pedra, Seixos, Punhado de Pólvora, Pólvora e Bala e Metralha.
 - **Armas (modelo 3D e pose de braço):** Mosquete, Pistola de Pederneira, Canhão de Mão, Bacamarte e Duplete.
 - **Bancada de Armas:** bloco com tela própria, 12 espaços e as receitas das 5 armas. Ela vira de frente para quem a coloca. Ao retirar a arma, gasta um de cada ingrediente (o Projeto Antigo fica).
-- **Projeto Antigo:** clique direito abre um menu com uma receita por página, com Anterior e Próxima. "Definir receita" grava a receita escolhida no próprio item. O visual ainda não é o do mod original.
+- **Projeto Antigo:** clique direito abre um menu com uma receita por página, com Anterior e Próxima. "Definir receita" grava a receita escolhida no próprio item, sem apagar outros dados que ele guarde. O visual ainda não é o do mod original.
+
+## Receitas de munição
+
+- 1 pólvora = 6 Punhados de Pólvora, e 6 Punhados = 1 pólvora.
+- 1 Punhado de Pólvora + 1 Seixos + 1 Papel = 2 Pólvora e Bala.
 
 ## O que ainda falta
 
@@ -37,3 +42,8 @@ Port do Scorched Guns 2, de Ribs498 e equipe (feito com a permissão deles), bas
 Este port é licenciado sob a **GNU GPL versão 3** (texto completo no arquivo [LICENSE](LICENSE)), a mesma licença do mod original.
 
 Sons CC0. Texturas e modelos pertencem aos autores originais.
+
+## Histórico de versões
+
+- **0.4.2:** Pólvora e Bala agora usa Punhado de Pólvora (como no original); receita de 6 Punhados em 1 pólvora; Shift+clique manda o Projeto Antigo para o espaço dele na bancada; "Definir receita" preserva os outros dados do item e passou a gravar no lugar (ajuste para o Modo Criativo).
+- **0.4.1:** Bancada de Armas, Projeto Antigo, munição e as 5 armas do nível Antigo.
