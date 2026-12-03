@@ -214,17 +214,24 @@ impl BlockEntityPart for GunBench {
     }
 }
 
-// O espaco do blueprint so aceita o blueprint Antique (por enquanto o unico).
+// O espaco do blueprint so aceita o blueprint Antique (por enquanto o unico), e os espacos de ingredientes
+// nao o aceitam. Assim o Shift+clique manda o blueprint para o espaco dele, e nao para o primeiro livre.
 pub struct BenchMenu;
 
 #[mod_api::horizon_part]
 impl MenuPart for BenchMenu {
     fn menu_slot_rules(&self, host: &dyn Host, event: &mut MenuSlotRulesEvent<'_>) {
-        if event.container == MenuContainer::Main && event.slot == 11 {
-            let blueprint = Identifier::parse("scguns:antique_blueprint")
-                .ok()
-                .and_then(|id| host.item_key(&id));
-            event.may_place &= blueprint == Some(event.stack.item());
+        if event.container != MenuContainer::Main || event.slot > BLUEPRINT {
+            return;
+        }
+        let blueprint = Identifier::parse(crate::BLUEPRINT)
+            .ok()
+            .and_then(|id| host.item_key(&id));
+        let is_blueprint = blueprint == Some(event.stack.item());
+        if event.slot == BLUEPRINT {
+            event.may_place &= is_blueprint;
+        } else if event.slot < INPUTS {
+            event.may_place &= !is_blueprint;
         }
     }
 }
