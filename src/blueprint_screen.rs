@@ -109,6 +109,11 @@ fn info(id: &str) -> (&'static str, &'static str) {
     }
 }
 
+// O som de virar a pagina do livro do Minecraft, so para este jogador (som de interface do cliente).
+fn page_turn(host: &dyn ClientHost) {
+    let _ = host.play_local_sound(&SoundPlay::ui("minecraft:item.book.page_turn"), 0);
+}
+
 // Abre a tela na pagina da receita que o Projeto ja guarda (ou na primeira).
 pub fn open(host: &mut dyn ClientHost, page: usize, set: Option<usize>) {
     {
@@ -275,8 +280,10 @@ pub fn pressed(host: &dyn ClientHost, event: &mut ScreenMouseButtonPressedPreEve
         if let Some(layout) = state.layout {
             if inside(mouse, layout.prev) {
                 state.page = (state.page + count - 1) % count;
+                page_turn(host);
             } else if inside(mouse, layout.next) {
                 state.page = (state.page + 1) % count;
+                page_turn(host);
             } else if inside(mouse, layout.set) {
                 let page = state.page.min(count - 1);
                 if state.set != Some(page) {
