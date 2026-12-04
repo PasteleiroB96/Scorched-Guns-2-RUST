@@ -63,7 +63,7 @@ impl ItemPart for Blueprint {
 }
 
 // A receita gravada no item, se houver: o id do resultado (scguns:musket).
-fn active(stack: &ItemStack) -> Option<String> {
+pub(crate) fn active(stack: &ItemStack) -> Option<String> {
     let nbt = stack.components()?.as_nbt();
     let Tag::Compound(data) = nbt.get(&"minecraft:custom_data".into())? else {
         return None;
@@ -145,12 +145,13 @@ pub fn received(page: i32, cx: &mut dyn IPayloadContext) -> Result<(), String> {
     let player = cx.player().map_err(|_| "sem jogador".to_string())?;
     let host = cx.server_host().map_err(|_| "sem servidor".to_string())?;
     if let Ok(page) = usize::try_from(page) {
-        set_recipe(host, player.uuid(), page);
+        set_recipe(host, player, page);
     }
     Ok(())
 }
 
-fn set_recipe(host: &mut dyn ServerHost, uuid: u128, page: usize) {
+fn set_recipe(host: &mut dyn ServerHost, player: PlayerRef, page: usize) {
+    let uuid = player.uuid();
     let Some(def) = bench::defs().get(page) else {
         return;
     };
@@ -167,7 +168,20 @@ fn set_recipe(host: &mut dyn ServerHost, uuid: u128, page: usize) {
     if blueprint != Some(held.item()) {
         return;
     }
-    save(host, uuid, Hand::Main, def.result);
+    if save(host, uuid, Hand::Main, def.result) {
+        // O som do bibliotecario trabalhando no atril, tocado no servidor na posicao do jogador.
+        let entity = player.entity();
+        if let (Some(level), Some(at)) = (host.entity_level(entity), host.entity_position(entity)) {
+            let _ = host.level_play_sound(
+                level,
+                "minecraft:entity.villager.work_librarian",
+                at,
+                SoundSource::Neutral,
+                1.0,
+                1.0,
+            );
+        }
+    }
 }
 
 // Tudo o que o item ja guarda em custom_data (a receita antiga, dados de outros mods...).
@@ -183,13 +197,14 @@ fn stored_data(stack: &ItemStack) -> Compound {
 }
 
 // Grava a receita escolhida dentro do projeto que o jogador segura, sem apagar o resto do custom_data.
+// Devolve se gravou.
 // Escreve direto no espaco do inventario do jogador (player.set_inventory_slot). Retirar e colocar com
 // ItemPlace::PlayerHand nao serve no Criativo: o jogo trata a mao como infinita, entao o projeto antigo
 // ficava e uma copia nova aparecia (o ItemPlace::edit desta versao do jogo tambem cai nesse caminho).
-fn save(host: &mut dyn ServerHost, uuid: u128, hand: Hand, result: &str) {
+fn save(host: &mut dyn ServerHost, uuid: u128, hand: Hand, result: &str) -> bool {
     let place = ItemPlace::PlayerHand { player: uuid, hand };
     let Some(old) = place.stack(host) else {
-        return;
+        return false;
     };
     let mut data = stored_data(&old);
     data.insert("recipe".into(), Tag::String(result.into()));
@@ -197,20 +212,20 @@ fn save(host: &mut dyn ServerHost, uuid: u128, hand: Hand, result: &str) {
     patch.insert("minecraft:custom_data".into(), Tag::Compound(data));
     let mut new = old.clone();
     if new.apply_components(&patch).is_err() {
-        return;
+        return false;
     }
     let Some(player) = host.player(uuid) else {
-        return;
+        return false;
     };
     // Numeros do inventario: 0 a 8 e a barra de atalhos, 40 e a mao secundaria.
     let slot = match hand {
         Hand::Main => match player.selected_slot(host) {
             Some(selected) => selected as u32,
-            None => return,
+            None => return false,
         },
         Hand::Off => 40,
     };
-    let _ = player.set_inventory_slot(host, slot, Some(new));
+    player.set_inventory_slot(host, slot, Some(new)).is_ok()
 }
 
 // Um clique no menu: Anterior, Proxima ou Definir receita.
