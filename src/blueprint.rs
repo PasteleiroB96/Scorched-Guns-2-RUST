@@ -38,14 +38,15 @@ impl ItemPart for Blueprint {
         host: HostSide<'_>,
         event: &mut UseItemEvent<'_>,
     ) -> Option<InteractionResult> {
-        let page = active(&event.stack)
-            .and_then(|id| bench::defs().iter().position(|def| def.result == id))
-            .unwrap_or(0);
+        // A pagina da receita que o Projeto ja guarda (ou a primeira).
+        let set = active(&event.stack)
+            .and_then(|id| bench::defs().iter().position(|def| def.result == id));
+        let page = set.unwrap_or(0);
         match host {
             // A tela propria (blueprint_screen) abre no cliente, com o Projeto na mao principal.
             HostSide::Client(host) => {
                 if !matches!(event.hand, Hand::Off) {
-                    crate::blueprint_screen::open(host, page);
+                    crate::blueprint_screen::open(host, page, set);
                 }
             }
             // Provisorio: com o Projeto na mao secundaria abre o menu de bau antigo, que ainda e quem grava a receita.
@@ -136,6 +137,37 @@ fn open(host: &mut dyn ServerHost, views: &Views, uuid: u128, hand: Hand, page: 
             .unwrap()
             .insert(uuid, View { window, page, hand });
     }
+}
+
+// A mensagem da tela do Projeto Antigo: o jogador pede para gravar a receita da pagina `page` no Projeto que
+// segura na mao principal. O servidor confere tudo, nao confia no que veio.
+pub fn received(page: i32, cx: &mut dyn IPayloadContext) -> Result<(), String> {
+    let player = cx.player().map_err(|_| "sem jogador".to_string())?;
+    let host = cx.server_host().map_err(|_| "sem servidor".to_string())?;
+    if let Ok(page) = usize::try_from(page) {
+        set_recipe(host, player.uuid(), page);
+    }
+    Ok(())
+}
+
+fn set_recipe(host: &mut dyn ServerHost, uuid: u128, page: usize) {
+    let Some(def) = bench::defs().get(page) else {
+        return;
+    };
+    let Some(held) = (ItemPlace::PlayerHand {
+        player: uuid,
+        hand: Hand::Main,
+    })
+    .stack(host) else {
+        return;
+    };
+    let blueprint = Identifier::parse(crate::BLUEPRINT)
+        .ok()
+        .and_then(|id| host.item_key(&id));
+    if blueprint != Some(held.item()) {
+        return;
+    }
+    save(host, uuid, Hand::Main, def.result);
 }
 
 // Tudo o que o item ja guarda em custom_data (a receita antiga, dados de outros mods...).

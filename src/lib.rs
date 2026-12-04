@@ -54,6 +54,15 @@ impl Hooks for ScGuns {
     }
 
     fn register(&self, registrar: &mut dyn Registrar, _: &RegistrationContext) {
+        // A mensagem do botao "Definir receita" da tela do Projeto Antigo (cliente para servidor).
+        let set_recipe = registrar
+            .payload_handlers()
+            .registrar("1")
+            .play_to_server_typed::<VarInt>(
+                PayloadId("scguns:set_recipe".into()),
+                |value: VarInt, cx: &mut dyn IPayloadContext| blueprint::received(value.0, cx),
+            );
+        blueprint_screen::keep(set_recipe);
         let block = registrar.block_key(BENCH);
         registrar.block_container(&block, bench::container());
         let bench_type = registrar
