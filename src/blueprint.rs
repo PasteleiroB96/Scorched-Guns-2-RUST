@@ -170,10 +170,9 @@ fn set_recipe(host: &mut dyn ServerHost, player: PlayerRef, page: usize) {
     }
     if save(host, uuid, Hand::Main, def.result) {
         // O som do bibliotecario trabalhando no atril, tocado no servidor na posicao do jogador.
-        let entity = player.entity();
-        if let (Some(level), Some(at)) = (host.entity_level(entity), host.entity_position(entity)) {
-            let _ = host.level_play_sound(
-                level,
+        if let (Some(level), Some(at)) = (player.level(host), player.entity().position(host)) {
+            let _ = level.play_sound(
+                host,
                 "minecraft:entity.villager.work_librarian",
                 at,
                 SoundSource::Neutral,
