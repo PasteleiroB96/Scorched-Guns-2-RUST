@@ -38,11 +38,24 @@ impl ItemPart for Blueprint {
         host: HostSide<'_>,
         event: &mut UseItemEvent<'_>,
     ) -> Option<InteractionResult> {
-        if let HostSide::Server(host) = host {
-            let page = active(&event.stack)
-                .and_then(|id| bench::defs().iter().position(|def| def.result == id))
-                .unwrap_or(0);
-            open(host, &self.views, event.player, event.hand.clone(), page);
+        let page = active(&event.stack)
+            .and_then(|id| bench::defs().iter().position(|def| def.result == id))
+            .unwrap_or(0);
+        match host {
+            // A tela propria (blueprint_screen) abre no cliente, com o Projeto na mao principal.
+            HostSide::Client(host) => {
+                if !matches!(event.hand, Hand::Off) {
+                    crate::blueprint_screen::open(host, page);
+                }
+            }
+            // Provisorio: com o Projeto na mao secundaria abre o menu de bau antigo, que ainda e quem grava a receita.
+            HostSide::Server(host) => {
+                if matches!(event.hand, Hand::Off) {
+                    open(host, &self.views, event.player, event.hand.clone(), page);
+                }
+            }
+            #[allow(unreachable_patterns)]
+            _ => {}
         }
         Some(InteractionResult::Consume)
     }
@@ -71,7 +84,7 @@ fn named(host: &dyn Host, id: &str, count: u32, name: Option<&str>) -> Option<It
     Some(stack)
 }
 
-fn display_id(id: &str) -> &str {
+pub(crate) fn display_id(id: &str) -> &str {
     if id == "#minecraft:planks" {
         "minecraft:oak_planks"
     } else {
