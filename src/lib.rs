@@ -3,6 +3,7 @@
 
 mod bench;
 mod blueprint;
+mod blueprint_screen;
 
 use mod_api::*;
 
@@ -33,6 +34,23 @@ impl Hooks for ScGuns {
     // Um clique no menu do Projeto Antigo (Anterior, Proxima, Definir receita).
     fn menu_clicked(&self, host: &mut dyn ServerHost, event: &mut MenuClickedEvent) {
         blueprint::clicked(host, &self.views, event.uuid, event.window, event.slot);
+    }
+
+    // A tela propria do Projeto Antigo: desenho, cliques e o fechamento do "Concluido".
+    fn screen_render_post(&self, host: &dyn ClientHost, event: &mut ScreenRenderPostEvent<'_>) {
+        blueprint_screen::draw(host, event);
+    }
+
+    fn screen_mouse_button_pressed_pre(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut ScreenMouseButtonPressedPreEvent<'_>,
+    ) -> Flow {
+        blueprint_screen::pressed(host, event)
+    }
+
+    fn client_tick_post(&self, host: &mut dyn ClientHost, _: &mut ClientTickPostEvent) {
+        blueprint_screen::tick(host);
     }
 
     fn register(&self, registrar: &mut dyn Registrar, _: &RegistrationContext) {

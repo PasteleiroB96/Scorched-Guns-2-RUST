@@ -9,7 +9,7 @@ const INPUTS: usize = 10;
 const OUTPUT: usize = 10;
 const BLUEPRINT: usize = 11;
 
-const SLOT_POS: [[f32; 2]; BENCH_SLOTS] = [
+pub(crate) const SLOT_POS: [[f32; 2]; BENCH_SLOTS] = [
     [26.0, 17.0],
     [44.0, 17.0],
     [62.0, 17.0],
