@@ -2,14 +2,14 @@
 
 Port do **Scorched Guns 2** (Ribs498 e equipe) para o **Horizon** (Minecraft Rust Edition, Minecraft 26.3).
 
-**Versão 0.4.4 — nível Antigo, ainda sem tiro.**
+**Versão 0.4.5 — nível Antigo, ainda sem tiro.**
 
 ## O que já funciona
 
 - **Itens:** Projeto Antigo, Cano de Pedra, Seixos, Punhado de Pólvora, Pólvora e Bala e Metralha.
 - **Armas (modelo 3D e pose de braço):** Mosquete, Pistola de Pederneira, Canhão de Mão, Bacamarte e Duplete.
 - **Bancada de Armas:** bloco com tela própria, 12 espaços e as receitas das 5 armas. Ela vira de frente para quem a coloca. Ao retirar a arma, gasta um de cada ingrediente (o Projeto Antigo fica).
-- **Projeto Antigo:** o clique direito, com ele na mão principal, abre a tela própria do mod: a folha azul com a grade da receita, o nome e a descrição da arma e os botões `<` e `>` para trocar de receita (e "Concluído" para fechar). O botão "Set Recipe" ainda não grava. Enquanto isso, com o Projeto na **mão secundária**, o clique direito abre o menu antigo, que ainda é quem grava a receita no item (sem apagar outros dados que ele guarde).
+- **Projeto Antigo:** o clique direito, com ele na mão principal, abre a tela própria do mod: a folha azul com a grade da receita, o nome e a descrição da arma (em português) e os botões `<` e `>` para trocar de receita. "Definir receita" grava a receita no próprio item, sem apagar outros dados que ele guarde, e a folha ganha um visto verde quando a receita da página é a gravada. "Concluído" fecha a tela. Com o Projeto na **mão secundária**, o clique direito ainda abre o menu antigo (provisório).
 
 ## Receitas de munição
 
@@ -19,7 +19,6 @@ Port do **Scorched Guns 2** (Ribs498 e equipe) para o **Horizon** (Minecraft Rus
 ## O que ainda falta
 
 - Tiro, munição, recarga, som e animações das armas.
-- Gravar a receita pela tela do Projeto Antigo (o botão "Set Recipe").
 - Os outros níveis de armas, mobs e o pacote de sons.
 
 ## Instalação
@@ -45,6 +44,7 @@ Sons CC0. Texturas e modelos pertencem aos autores originais.
 
 ## Histórico de versões
 
+- **0.4.5:** tela do Projeto Antigo centralizada e em português; "Definir receita" funciona pela tela nova, com o visto verde na receita gravada; acentos nos nomes em português.
 - **0.4.4:** tela própria do Projeto Antigo (folha azul, nome, descrição e botões), ainda sem gravar a receita.
 - **0.4.3:** Modo Criativo: "Definir receita" não cria mais um Projeto Antigo duplicado (grava direto no espaço do inventário).
 - **0.4.2:** Pólvora e Bala agora usa Punhado de Pólvora (como no original); receita de 6 Punhados em 1 pólvora; Shift+clique manda o Projeto Antigo para o espaço dele na bancada; "Definir receita" preserva os outros dados do item.
