@@ -2,7 +2,7 @@
 
 Port do **Scorched Guns 2** (Ribs498 e equipe) para o **Horizon** (Minecraft Rust Edition, Minecraft 26.3).
 
-**Versão 0.4.8 — nível Antigo, ainda sem tiro.**
+**Versão 0.5.0 — nível Antigo, com o primeiro disparo.**
 
 ## O que já funciona
 
@@ -10,6 +10,10 @@ Port do **Scorched Guns 2** (Ribs498 e equipe) para o **Horizon** (Minecraft Rus
 - **Armas (modelo 3D e pose de braço):** Mosquete, Pistola de Pederneira, Canhão de Mão, Bacamarte e Duplete.
 - **Bancada de Armas:** bloco com tela própria, 12 espaços e as receitas das 5 armas. Ela vira de frente para quem a coloca. Ao retirar a arma, gasta um de cada ingrediente (o Projeto Antigo fica). Só fabrica a arma cuja receita está gravada no Projeto Antigo; sem receita definida, não fabrica nada.
 - **Projeto Antigo:** o clique direito, com ele na mão principal, abre a tela própria do mod: a folha azul com a grade da receita, o nome e a descrição da arma (em português) e os botões `<` e `>` para trocar de receita. "Definir receita" grava a receita no próprio item, sem apagar outros dados que ele guarde, e a folha ganha um visto verde quando a receita da página é a gravada. Trocar de receita toca o som de virar página do livro, e definir a receita toca o som do bibliotecário no atril. "Concluído" fecha a tela.
+
+## Disparo (primeira versão)
+
+O clique **esquerdo** com uma arma na mão principal dispara uma flecha, que é um projétil de verdade do Minecraft. Cada tiro gasta 1 munição do inventário (Pólvora e Bala no Mosquete e na Pistola de Pederneira, e Metralha nas outras três), exceto no Modo Criativo. O dano vem do mod original, e há um intervalo de 1 segundo entre os tiros. O clique direito ainda não faz nada: ele fica reservado para a mira.
 
 ## Receitas de mesa
 
@@ -22,7 +26,7 @@ As receitas de mesa do mod (a Bancada de Armas, o Projeto Antigo, o Cano de Pedr
 
 ## O que ainda falta
 
-- Tiro, munição, recarga, som e animações das armas.
+- Recarga, recuo, dispersão, as pelotas das armas de Metralha, os sons e as animações das armas, e a mira (clique direito).
 - Os outros níveis de armas, mobs e o pacote de sons.
 
 ## Instalação
