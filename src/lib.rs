@@ -4,6 +4,7 @@
 mod bench;
 mod blueprint;
 mod blueprint_screen;
+mod guns;
 
 use mod_api::*;
 
@@ -43,20 +44,36 @@ impl Hooks for ScGuns {
         blueprint_screen::pressed(host, event)
     }
 
+    // O clique esquerdo: com uma arma na mao nao ataca, e pede o tiro.
+    fn interaction_key_mapping_triggered(
+        &self,
+        host: &mut dyn ClientHost,
+        event: &mut InteractionKeyMappingTriggeredEvent,
+    ) -> Flow {
+        guns::attack_key(host, event)
+    }
+
     fn client_tick_post(&self, host: &mut dyn ClientHost, _: &mut ClientTickPostEvent) {
         blueprint_screen::tick(host);
     }
 
     fn register(&self, registrar: &mut dyn Registrar, _: &RegistrationContext) {
         // A mensagem do botao "Definir receita" da tela do Projeto Antigo (cliente para servidor).
-        let set_recipe = registrar
-            .payload_handlers()
-            .registrar("1")
-            .play_to_server_typed::<VarInt>(
+        // E a do clique esquerdo com uma arma, que pede o tiro ao servidor.
+        {
+            let mut payloads = registrar.payload_handlers();
+            let mut view = payloads.registrar("1");
+            let set_recipe = view.play_to_server_typed::<VarInt>(
                 PayloadId("scguns:set_recipe".into()),
                 |value: VarInt, cx: &mut dyn IPayloadContext| blueprint::received(value.0, cx),
             );
-        blueprint_screen::keep(set_recipe);
+            blueprint_screen::keep(set_recipe);
+            let fire = view.play_to_server_typed::<VarInt>(
+                PayloadId("scguns:fire".into()),
+                |_: VarInt, cx: &mut dyn IPayloadContext| guns::fire(cx),
+            );
+            guns::keep(fire);
+        }
         let block = registrar.block_key(BENCH);
         registrar.block_container(&block, bench::container());
         let bench_type = registrar
