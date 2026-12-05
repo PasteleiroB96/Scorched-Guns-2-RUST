@@ -56,6 +56,8 @@ pub(crate) fn defs() -> &'static [Def] {
 }
 
 struct Recipe {
+    // O id do resultado (scguns:musket), para comparar com a receita gravada no projeto.
+    id: &'static str,
     blueprint: Ingredient,
     slots: Vec<Option<Ingredient>>,
     result: ItemStack,
@@ -87,6 +89,7 @@ fn compile(host: &dyn Host, def: &Def) -> Option<Recipe> {
         .ok()
         .flatten()?;
     Some(Recipe {
+        id: def.result,
         blueprint,
         slots,
         result,
@@ -110,13 +113,11 @@ impl BenchRecipes {
         }
         let blueprint = items[BLUEPRINT].as_ref()?;
         // So se fabrica a arma da receita gravada no projeto; sem receita definida, nada se fabrica.
-        let chosen = crate::blueprint::active(blueprint)
-            .and_then(|id| Identifier::parse(&id).ok())
-            .and_then(|id| host.item_key(&id))?;
+        let chosen = crate::blueprint::active(blueprint)?;
         let table = self.published.read().unwrap();
         let recipe = table.iter().find(|r| {
-            r.blueprint.test(host, blueprint)
-                && r.result.item() == chosen
+            r.id == chosen
+                && r.blueprint.test(host, blueprint)
                 && (0..INPUTS).all(|i| match (&r.slots[i], &items[i]) {
                     (None, None) => true,
                     (Some(ingredient), Some(stack)) => ingredient.test(host, stack),
