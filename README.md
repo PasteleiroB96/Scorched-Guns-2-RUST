@@ -2,7 +2,7 @@
 
 Port do **Scorched Guns 2** (Ribs498 e equipe) para o **Horizon** (Minecraft Rust Edition, Minecraft 26.3).
 
-**Versão 0.5.0 — nível Antigo, com o primeiro disparo.**
+**Versão 0.5.1 — nível Antigo, com o primeiro disparo.**
 
 ## O que já funciona
 
@@ -13,7 +13,7 @@ Port do **Scorched Guns 2** (Ribs498 e equipe) para o **Horizon** (Minecraft Rus
 
 ## Disparo (primeira versão)
 
-O clique **esquerdo** com uma arma na mão principal dispara uma flecha, que é um projétil de verdade do Minecraft. Cada tiro gasta 1 munição do inventário (Pólvora e Bala no Mosquete e na Pistola de Pederneira, e Metralha nas outras três), exceto no Modo Criativo. O dano vem do mod original, e há um intervalo de 1 segundo entre os tiros. O clique direito ainda não faz nada: ele fica reservado para a mira.
+O clique **esquerdo** com uma arma na mão principal dispara uma flecha, que é um projétil de verdade do Minecraft. Cada tiro gasta 1 munição do inventário (Pólvora e Bala no Mosquete e na Pistola de Pederneira, e Metralha nas outras três), exceto no Modo Criativo. O dano é o que o jogo original mostra em cada arma (Pistola 10, Mosquete 12, Canhão de Mão 15,5, Bacamarte 17 e Duplete 16), e há um intervalo de 1 segundo entre os tiros. Cada tiro gasta 1 de durabilidade (256 em cada arma), e a arma quebra no fim. A flecha quebra blocos frágeis por onde passa: tudo com dureza até 0,7 (tocha, vidro, Glowstone, lâmpada, trilho...), menos terra, areia, folhas, plantas e os outros blocos da lista `data/scguns/tags/block/bullet_unbreakable.json`. O clique direito ainda não faz nada: ele fica reservado para a mira.
 
 ## Receitas de mesa
 
