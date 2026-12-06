@@ -2,7 +2,7 @@
 
 Port do **Scorched Guns 2** (Ribs498 e equipe) para o **Horizon** (Minecraft Rust Edition, Minecraft 26.3).
 
-**Versão 0.5.5 — nível Antigo, com disparo e recarga.**
+**Versão 0.5.5-hotfix-1 — nível Antigo, com disparo e recarga.**
 
 ## O que já funciona
 
