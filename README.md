@@ -2,7 +2,7 @@
 
 Port do **Scorched Guns 2** (Ribs498 e equipe) para o **Horizon** (Minecraft Rust Edition, Minecraft 26.3).
 
-**Versão 0.5.1 — nível Antigo, com o primeiro disparo.**
+**Versão 0.5.2 — nível Antigo, com o primeiro disparo.**
 
 ## O que já funciona
 
@@ -13,7 +13,7 @@ Port do **Scorched Guns 2** (Ribs498 e equipe) para o **Horizon** (Minecraft Rus
 
 ## Disparo (primeira versão)
 
-O clique **esquerdo** com uma arma na mão principal dispara uma flecha, que é um projétil de verdade do Minecraft. Cada tiro gasta 1 munição do inventário (Pólvora e Bala no Mosquete e na Pistola de Pederneira, e Metralha nas outras três), exceto no Modo Criativo. O dano é o que o jogo original mostra em cada arma (Pistola 10, Mosquete 12, Canhão de Mão 15,5, Bacamarte 17 e Duplete 16), e há um intervalo de 1 segundo entre os tiros. Cada tiro gasta 1 de durabilidade (256 em cada arma), e a arma quebra no fim. A flecha quebra blocos frágeis por onde passa: tudo com dureza até 0,7 (tocha, vidro, Glowstone, lâmpada, trilho...), menos terra, areia, folhas, plantas e os outros blocos da lista `data/scguns/tags/block/bullet_unbreakable.json`. O clique direito ainda não faz nada: ele fica reservado para a mira.
+O clique **esquerdo** com uma arma na mão principal dispara uma flecha, que é um projétil de verdade do Minecraft. Cada tiro gasta 1 munição do inventário (Pólvora e Bala no Mosquete e na Pistola de Pederneira, e Metralha nas outras três), exceto no Modo Criativo. O dano é o que o jogo original mostra em cada arma (Pistola 10, Mosquete 12, Canhão de Mão 15,5, Bacamarte 17 e Duplete 16), e o ritmo de cada arma segue o do mod original: as armas de 1 tiro esperam a recarga inteira entre os disparos (Mosquete 50 ticks, Pistola e Canhão de Mão 45, Bacamarte 100), e o Duplete leva 2 tiros, com 16 ticks entre eles e 100 para recarregar. A recarga manual ainda não existe: por enquanto o próprio intervalo faz esse papel, e a barra de recarga aparece sobre o item. Cada tiro gasta 1 de durabilidade (256 em cada arma), e a arma quebra no fim. A flecha quebra blocos frágeis por onde passa: tudo com dureza até 0,7 (tocha, vidro, Glowstone, lâmpada, trilho...), menos terra, areia, folhas, plantas e os outros blocos da lista `data/scguns/tags/block/bullet_unbreakable.json`. O clique direito ainda não faz nada: ele fica reservado para a mira.
 
 ## Receitas de mesa
 
@@ -26,7 +26,7 @@ As receitas de mesa do mod (a Bancada de Armas, o Projeto Antigo, o Cano de Pedr
 
 ## O que ainda falta
 
-- Recarga, recuo, dispersão, as pelotas das armas de Metralha, os sons e as animações das armas, e a mira (clique direito).
+- Recarga manual, recuo, dispersão, as pelotas das armas de Metralha, os sons e as animações das armas, e a mira (clique direito).
 - Os outros níveis de armas, mobs e o pacote de sons.
 
 ## Instalação
