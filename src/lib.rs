@@ -53,6 +53,11 @@ impl Hooks for ScGuns {
         guns::attack_key(host, event)
     }
 
+    // As flechas dos tiros quebram os blocos frageis por onde passam.
+    fn server_tick(&self, host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
+        guns::server_tick(host, event);
+    }
+
     fn client_tick_post(&self, host: &mut dyn ClientHost, _: &mut ClientTickPostEvent) {
         blueprint_screen::tick(host);
     }

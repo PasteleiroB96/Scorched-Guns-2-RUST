@@ -1,7 +1,7 @@
 // As armas: o clique esquerdo com uma arma na mao principal pede um tiro ao servidor, que confere tudo (a arma
 // na mao, o intervalo e a municao), gasta a municao e dispara uma flecha. A flecha e um projetil de verdade do
 // Minecraft: o motor cuida do voo, da gravidade, da colisao e do dano. Por enquanto e 1 flecha por tiro em todas
-// as armas; as pelotas, a dispersao e o ritmo de cada arma entram depois.
+// as armas; as pelotas, a dispersao e o ritmo de cada arma entram depois. A flecha quebra blocos frageis no caminho.
 
 use mod_api::*;
 use std::sync::Mutex;
@@ -10,8 +10,10 @@ struct Gun {
     id: &'static str,
     // A municao que o tiro gasta (1 por tiro).
     ammo: &'static str,
-    // O dano do mod original (data/scguns/guns/*.json).
+    // O dano que o jogo original mostra na arma.
     damage: f64,
+    // A durabilidade gasta por tiro. O total de cada arma fica no JSON do item (minecraft:max_damage).
+    wear: i32,
 }
 
 static GUNS: [Gun; 5] = [
@@ -19,26 +21,31 @@ static GUNS: [Gun; 5] = [
         id: "scguns:musket",
         ammo: "scguns:powder_and_ball",
         damage: 12.0,
+        wear: 1,
     },
     Gun {
         id: "scguns:flintlock_pistol",
         ammo: "scguns:powder_and_ball",
         damage: 10.0,
+        wear: 1,
     },
     Gun {
         id: "scguns:handcannon",
         ammo: "scguns:grapeshot",
-        damage: 16.5,
+        damage: 15.5,
+        wear: 1,
     },
     Gun {
         id: "scguns:blunderbuss",
         ammo: "scguns:grapeshot",
-        damage: 17.5,
+        damage: 17.0,
+        wear: 1,
     },
     Gun {
         id: "scguns:doublet",
         ammo: "scguns:grapeshot",
-        damage: 16.5,
+        damage: 16.0,
+        wear: 1,
     },
 ];
 
@@ -49,6 +56,26 @@ const SPEED: f64 = 3.0;
 const COOLDOWN_TICKS: i32 = 20;
 // A flecha sai um pouco a frente dos olhos, para nao nascer dentro do jogador.
 const MUZZLE: f64 = 0.8;
+
+// A flecha quebra blocos com dureza ate este valor (tocha 0, vidro 0,3, trilho 0,7), menos os da tag
+// scguns:bullet_unbreakable (terra, areia, folhas, plantas...). Blocos que a flecha atravessa, como tochas e
+// trilhos, so sao pegos porque o servidor confere o caminho dela a cada tick.
+const MAX_HARDNESS: f32 = 0.7;
+const BREAKABLE_EXCEPTIONS: &str = "scguns:bullet_unbreakable";
+// Uma flecha deixa de ser acompanhada depois disto (em ticks) ou quando para.
+const MAX_BULLET_AGE: u32 = 200;
+// A distancia entre os pontos conferidos no caminho da flecha, em blocos.
+const SWEEP_STEP: f64 = 0.5;
+
+// Uma flecha de tiro que o servidor acompanha, para quebrar os blocos frageis por onde ela passa.
+struct Bullet {
+    id: u32,
+    dimension: String,
+    last: [f64; 3],
+    age: u32,
+}
+
+static BULLETS: Mutex<Vec<Bullet>> = Mutex::new(Vec::new());
 
 // A mensagem "atirar", do cliente para o servidor (o numero que ela leva nao e usado).
 static FIRE: Mutex<Option<ToServer<VarInt>>> = Mutex::new(None);
@@ -158,8 +185,9 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef) {
         eye[1] - 0.1 + look[1] * MUZZLE,
         eye[2] + look[2] * MUZZLE,
     ];
+    let dimension = dimension.to_string();
     let Some(id) = host.summon(
-        &dimension.to_string(),
+        &dimension,
         "minecraft:arrow",
         pos,
         Compound::new(),
@@ -180,10 +208,18 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef) {
     let _ = projectile.set_base_damage(host, gun.damage / SPEED);
     let _ = projectile.set_pickup(host, ArrowPickup::Disallowed);
 
-    // So depois do tiro sair e que a municao e gasta.
+    BULLETS.lock().unwrap().push(Bullet {
+        id,
+        dimension,
+        last: pos,
+        age: 0,
+    });
+
+    // So depois do tiro sair e que a municao e gasta, e a arma se desgasta.
     if let Some((slot, stack)) = spent {
         let _ = player.set_inventory_slot(host, slot, stack.shrink(1));
     }
+    let _ = living.hurt_and_break(host, EquipmentSlot::MainHand, gun.wear);
     let _ = player.set_item_cooldown(host, gun.id, COOLDOWN_TICKS);
     let _ = level.play_sound(
         host,
@@ -193,4 +229,97 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef) {
         1.0,
         1.0,
     );
+}
+
+// O tick do servidor: cada flecha de tiro tem o caminho conferido, e os blocos frageis nele se quebram.
+pub fn server_tick(host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
+    if !matches!(event.phase, ServerTickPhase::ServerTickEnd { .. }) {
+        return;
+    }
+    let mut bullets = std::mem::take(&mut *BULLETS.lock().unwrap());
+    if bullets.is_empty() {
+        return;
+    }
+    bullets.retain_mut(|bullet| follow(host, bullet));
+    BULLETS.lock().unwrap().extend(bullets);
+}
+
+// Confere o que a flecha percorreu neste tick. Devolve se continua sendo acompanhada: nao quando ela some,
+// para (cravada num bloco) ou fica velha.
+fn follow(host: &mut dyn ServerHost, bullet: &mut Bullet) -> bool {
+    bullet.age += 1;
+    let Some(arrow) = host.entity(bullet.id) else {
+        return false;
+    };
+    let Some(now) = arrow.position(host) else {
+        return false;
+    };
+    let Some(level) = host.level(&bullet.dimension) else {
+        return false;
+    };
+    let moved = distance(bullet.last, now);
+    if moved > 0.0001 && moved < 64.0 {
+        sweep(host, level, bullet.last, now);
+    }
+    bullet.last = now;
+    moved > 0.0001 && bullet.age < MAX_BULLET_AGE
+}
+
+fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
+    let (x, y, z) = (b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    (x * x + y * y + z * z).sqrt()
+}
+
+// Confere os blocos ao longo do caminho, de SWEEP_STEP em SWEEP_STEP, e um pouco alem do fim: o bloco onde a
+// flecha parou (vidro, Glowstone...) fica logo depois do ponto em que ela foi detida.
+fn sweep(host: &mut dyn ServerHost, level: LevelRef, from: [f64; 3], to: [f64; 3]) {
+    let length = distance(from, to);
+    let dir = [
+        (to[0] - from[0]) / length,
+        (to[1] - from[1]) / length,
+        (to[2] - from[2]) / length,
+    ];
+    let mut tested: Option<[i32; 3]> = None;
+    let mut along = 0.0;
+    loop {
+        let reach = f64::min(along, length + 0.3);
+        let pos = [
+            (from[0] + dir[0] * reach).floor() as i32,
+            (from[1] + dir[1] * reach).floor() as i32,
+            (from[2] + dir[2] * reach).floor() as i32,
+        ];
+        if tested != Some(pos) {
+            tested = Some(pos);
+            break_if_fragile(host, level, pos);
+        }
+        if along >= length + 0.3 {
+            break;
+        }
+        along += SWEEP_STEP;
+    }
+}
+
+// Quebra o bloco se for fragil: nao e ar nem planta solta, a dureza e baixa e ele nao esta na tag de excecoes.
+fn break_if_fragile(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) {
+    let Some(state) = level.block_state(host, pos) else {
+        return;
+    };
+    {
+        let facts = host.block_states();
+        if facts.replaceable(state) != Some(false) {
+            return;
+        }
+        match facts.destroy_speed(state) {
+            Some(hardness) if (0.0..=MAX_HARDNESS).contains(&hardness) => {}
+            _ => return,
+        }
+    }
+    let Some(key) = level.block(host, pos) else {
+        return;
+    };
+    // So quebra com certeza de que o bloco nao esta na lista de excecoes (se a tag nao estiver disponivel, nao quebra).
+    if host.block_in_tag(key, BREAKABLE_EXCEPTIONS) != Some(false) {
+        return;
+    }
+    let _ = level.destroy_block(host, pos, true, None, false);
 }
