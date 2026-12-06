@@ -21,6 +21,11 @@ struct Gun {
     rate: i32,
     magazine: u8,
     reload: i32,
+    // Quantas flechas saem por tiro (as pelotas) e a dispersao delas, em graus. O dano da arma e o total do tiro:
+    // cada pelota leva o dano dividido por elas. Por enquanto e 1 flecha sem dispersao em todas as armas. O mod
+    // original usa 18 pelotas e 10 graus no Canhao de Mao e no Duplete, e 25 e 5,75 graus no Bacamarte.
+    pellets: u8,
+    spread: f64,
 }
 
 static GUNS: [Gun; 5] = [
@@ -32,6 +37,8 @@ static GUNS: [Gun; 5] = [
         rate: 6,
         magazine: 1,
         reload: 50,
+        pellets: 1,
+        spread: 0.0,
     },
     Gun {
         id: "scguns:flintlock_pistol",
@@ -41,6 +48,8 @@ static GUNS: [Gun; 5] = [
         rate: 6,
         magazine: 1,
         reload: 45,
+        pellets: 1,
+        spread: 0.0,
     },
     Gun {
         id: "scguns:handcannon",
@@ -50,6 +59,8 @@ static GUNS: [Gun; 5] = [
         rate: 6,
         magazine: 1,
         reload: 45,
+        pellets: 1,
+        spread: 0.0,
     },
     Gun {
         id: "scguns:blunderbuss",
@@ -59,6 +70,8 @@ static GUNS: [Gun; 5] = [
         rate: 6,
         magazine: 1,
         reload: 100,
+        pellets: 1,
+        spread: 0.0,
     },
     Gun {
         id: "scguns:doublet",
@@ -68,12 +81,16 @@ static GUNS: [Gun; 5] = [
         rate: 16,
         magazine: 2,
         reload: 100,
+        pellets: 1,
+        spread: 0.0,
     },
 ];
 
 // A velocidade da flecha em blocos por tick. O dano da flecha do Minecraft e velocidade x dano base, entao o
 // dano base e o dano da arma dividido por ela.
 const SPEED: f64 = 3.0;
+// O maximo de flechas por tiro, por seguranca.
+const MAX_PELLETS: u8 = 32;
 // A flecha sai um pouco a frente dos olhos, para nao nascer dentro do jogador.
 const MUZZLE: f64 = 0.8;
 
@@ -280,41 +297,30 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef) {
         return;
     }
 
-    // A flecha: nasce a frente dos olhos, com a velocidade na direcao do olhar. O dono e o dano base ficam
-    // por conta do motor, e ela nao pode ser recolhida (ninguem fabrica flechas atirando).
+    // As flechas: nascem a frente dos olhos, na direcao do olhar (espalhada, se a arma tiver dispersao). O dano
+    // do tiro e dividido entre elas. Se nenhuma sair, nada e gasto.
     let pos = [
         eye[0] + look[0] * MUZZLE,
         eye[1] - 0.1 + look[1] * MUZZLE,
         eye[2] + look[2] * MUZZLE,
     ];
     let dimension = dimension.to_string();
-    let Some(id) = host.summon(
-        &dimension,
-        "minecraft:arrow",
-        pos,
-        Compound::new(),
-    ) else {
+    let pellets = gun.pellets.clamp(1, MAX_PELLETS);
+    let damage = gun.damage / f64::from(pellets);
+    let mut fired = 0;
+    for _ in 0..pellets {
+        let direction = if gun.spread > 0.0 {
+            scatter(look, gun.spread)
+        } else {
+            look
+        };
+        if fire_arrow(host, entity, &dimension, pos, direction, damage) {
+            fired += 1;
+        }
+    }
+    if fired == 0 {
         return;
-    };
-    let Some(arrow) = host.entity(id) else {
-        return;
-    };
-    let Some(projectile) = host.projectile(arrow) else {
-        return;
-    };
-    let _ = arrow.set_velocity(
-        host,
-        [look[0] * SPEED, look[1] * SPEED, look[2] * SPEED],
-    );
-    let _ = projectile.set_owner(host, Some(entity));
-    let _ = projectile.set_base_damage(host, gun.damage / SPEED);
-    let _ = projectile.set_pickup(host, ArrowPickup::Disallowed);
-    BULLETS.lock().unwrap().push(Bullet {
-        id,
-        dimension,
-        last: pos,
-        age: 0,
-    });
+    }
 
     // So depois do tiro sair e que a municao carregada e gasta, e a arma se desgasta. No Criativo a espera
     // segue o carregador da arma; fora dele, a espera entre os tiros do carregador e o `rate`.
@@ -329,6 +335,102 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef) {
     let _ = living.hurt_and_break(host, EquipmentSlot::MainHand, gun.wear);
     let _ = player.set_item_cooldown(host, gun.id, wait);
     sound(host, player, "minecraft:entity.firework_rocket.blast", 1.0, 1.0);
+}
+
+// Cria uma flecha com o dono, o dano base e a velocidade na direcao dada. O dono e o dano base ficam por conta
+// do motor, e a flecha nao pode ser recolhida (ninguem fabrica flechas atirando). Devolve se ela nasceu.
+fn fire_arrow(
+    host: &mut dyn ServerHost,
+    owner: EntityRef,
+    dimension: &str,
+    pos: [f64; 3],
+    direction: [f64; 3],
+    damage: f64,
+) -> bool {
+    let Some(id) = host.summon(dimension, "minecraft:arrow", pos, Compound::new()) else {
+        return false;
+    };
+    let Some(arrow) = host.entity(id) else {
+        return false;
+    };
+    let Some(projectile) = host.projectile(arrow) else {
+        return false;
+    };
+    let _ = arrow.set_velocity(
+        host,
+        [
+            direction[0] * SPEED,
+            direction[1] * SPEED,
+            direction[2] * SPEED,
+        ],
+    );
+    let _ = projectile.set_owner(host, Some(owner));
+    let _ = projectile.set_base_damage(host, damage / SPEED);
+    let _ = projectile.set_pickup(host, ArrowPickup::Disallowed);
+    BULLETS.lock().unwrap().push(Bullet {
+        id,
+        dimension: dimension.to_string(),
+        last: pos,
+        age: 0,
+    });
+    true
+}
+
+// Uma direcao dentro de um cone de `degrees` graus em volta de `look` (um vetor de tamanho 1).
+fn scatter(look: [f64; 3], degrees: f64) -> [f64; 3] {
+    let helper = if look[1].abs() < 0.99 {
+        [0.0, 1.0, 0.0]
+    } else {
+        [1.0, 0.0, 0.0]
+    };
+    let right = normalize(cross(look, helper));
+    let up = cross(right, look);
+    // A raiz do sorteio espalha os pontos por igual no disco do cone, e nao so no centro.
+    let tilt = random().sqrt() * degrees.to_radians();
+    let turn = random() * std::f64::consts::TAU;
+    let (along_right, along_up) = (tilt.tan() * turn.cos(), tilt.tan() * turn.sin());
+    normalize([
+        look[0] + right[0] * along_right + up[0] * along_up,
+        look[1] + right[1] * along_right + up[1] * along_up,
+        look[2] + right[2] * along_right + up[2] * along_up,
+    ])
+}
+
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+fn normalize(v: [f64; 3]) -> [f64; 3] {
+    let length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    if length < 1e-9 {
+        return v;
+    }
+    [v[0] / length, v[1] / length, v[2] / length]
+}
+
+// Um numero entre 0 e 1 (xorshift), semeado pelo relogio no primeiro uso. So a dispersao usa, e nao precisa de
+// mais que isso.
+static RANDOM: Mutex<u64> = Mutex::new(0);
+
+fn random() -> f64 {
+    let mut state = RANDOM.lock().unwrap();
+    if *state == 0 {
+        *state = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|time| time.as_nanos() as u64)
+            .unwrap_or(0x9E37_79B9_7F4A_7C15)
+            | 1;
+    }
+    let mut x = *state;
+    x ^= x >> 12;
+    x ^= x << 25;
+    x ^= x >> 27;
+    *state = x;
+    (x.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 11) as f64 / (1u64 << 53) as f64
 }
 
 // O pedido de recarga chegou ao servidor.
