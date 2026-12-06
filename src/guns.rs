@@ -21,8 +21,9 @@ struct Gun {
     rate: i32,
     magazine: u8,
     reload: i32,
-    // Quantas flechas saem por tiro (as pelotas) e a dispersao delas, em graus: os valores do mod original. O dano
-    // da arma e o total do tiro, dividido entre as pelotas. As armas de 1 flecha tem 1 pelota e nenhuma dispersao.
+    // Quantas flechas saem por tiro (as pelotas) e a dispersao delas, em graus. O dano da arma e o total do tiro:
+    // cada pelota leva o dano dividido por elas. Por enquanto e 1 flecha sem dispersao em todas as armas. O mod
+    // original usa 18 pelotas e 10 graus no Canhao de Mao e no Duplete, e 25 e 5,75 graus no Bacamarte.
     pellets: u8,
     spread: f64,
 }
@@ -58,8 +59,8 @@ static GUNS: [Gun; 5] = [
         rate: 6,
         magazine: 1,
         reload: 45,
-        pellets: 18,
-        spread: 10.0,
+        pellets: 1,
+        spread: 0.0,
     },
     Gun {
         id: "scguns:blunderbuss",
@@ -69,8 +70,8 @@ static GUNS: [Gun; 5] = [
         rate: 6,
         magazine: 1,
         reload: 100,
-        pellets: 25,
-        spread: 5.75,
+        pellets: 1,
+        spread: 0.0,
     },
     Gun {
         id: "scguns:doublet",
@@ -80,8 +81,8 @@ static GUNS: [Gun; 5] = [
         rate: 16,
         magazine: 2,
         reload: 100,
-        pellets: 18,
-        spread: 10.0,
+        pellets: 1,
+        spread: 0.0,
     },
 ];
 
@@ -109,8 +110,6 @@ struct Bullet {
     dimension: String,
     last: [f64; 3],
     age: u32,
-    // Se e uma pelota (um tiro de varias flechas): ela some ao parar e fere o alvo por inteiro.
-    pellet: bool,
 }
 
 static BULLETS: Mutex<Vec<Bullet>> = Mutex::new(Vec::new());
@@ -307,24 +306,15 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef) {
     ];
     let dimension = dimension.to_string();
     let pellets = gun.pellets.clamp(1, MAX_PELLETS);
-    let scatter_shot = pellets > 1;
+    let damage = gun.damage / f64::from(pellets);
     let mut fired = 0;
     for _ in 0..pellets {
-        // Uma arma de 1 flecha usa o dano inteiro; nas pelotas o dano total se reparte (ver `share`).
-        let damage = if scatter_shot {
-            share(gun.damage, pellets)
-        } else {
-            gun.damage
-        };
-        if damage <= 0.0 {
-            continue;
-        }
         let direction = if gun.spread > 0.0 {
             scatter(look, gun.spread)
         } else {
             look
         };
-        if fire_arrow(host, entity, &dimension, pos, direction, damage, scatter_shot) {
+        if fire_arrow(host, entity, &dimension, pos, direction, damage) {
             fired += 1;
         }
     }
@@ -356,7 +346,6 @@ fn fire_arrow(
     pos: [f64; 3],
     direction: [f64; 3],
     damage: f64,
-    pellet: bool,
 ) -> bool {
     let Some(id) = host.summon(dimension, "minecraft:arrow", pos, Compound::new()) else {
         return false;
@@ -383,22 +372,8 @@ fn fire_arrow(
         dimension: dimension.to_string(),
         last: pos,
         age: 0,
-        pellet,
     });
     true
-}
-
-// O dano de uma pelota. A flecha do Minecraft fere em numeros inteiros (arredonda para cima), entao o dano
-// total se reparte sorteando: cada pelota leva a parte inteira da sua cota e, com a chance da parte quebrada,
-// mais 1. Assim o total esperado de um tiro que acerta tudo e o dano da arma, e as pelotas sem dano nem saem.
-fn share(total: f64, pellets: u8) -> f64 {
-    let each = total / f64::from(pellets);
-    let whole = each.floor();
-    if random() < each - whole {
-        whole + 1.0
-    } else {
-        whole
-    }
 }
 
 // Uma direcao dentro de um cone de `degrees` graus em volta de `look` (um vetor de tamanho 1).
@@ -596,12 +571,7 @@ fn follow(host: &mut dyn ServerHost, bullet: &mut Bullet) -> bool {
         sweep(host, level, bullet.last, now);
     }
     bullet.last = now;
-    let alive = moved > 0.0001 && bullet.age < MAX_BULLET_AGE;
-    if !alive && bullet.pellet {
-        // Uma pelota parada nao fica cravada no bloco: some, para 25 flechas por tiro nao sujarem o mundo.
-        let _ = arrow.discard(host);
-    }
-    alive
+    moved > 0.0001 && bullet.age < MAX_BULLET_AGE
 }
 
 fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -661,25 +631,4 @@ fn break_if_fragile(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) {
         return;
     }
     let _ = level.destroy_block(host, pos, true, None, false);
-}
-
-// Se alguma pelota esta no ar, o servidor quer ouvir os impactos (so entao o jogo paga por isso).
-pub fn hears_impacts() -> bool {
-    BULLETS.lock().unwrap().iter().any(|bullet| bullet.pellet)
-}
-
-// O impacto de uma pelota em uma criatura: o alvo fica invulneravel por um instante depois de levar dano, e
-// sem zerar isso so a primeira pelota de um tiro feriria (as outras, no mesmo instante, seriam ignoradas).
-pub fn impact(host: &mut dyn ServerHost, event: &mut ProjectileImpactEvent<'_>) -> Flow {
-    let ours = BULLETS
-        .lock()
-        .unwrap()
-        .iter()
-        .any(|bullet| bullet.pellet && bullet.id == event.projectile);
-    if ours {
-        if let Some(victim) = event.entity.and_then(|id| host.entity(id)) {
-            let _ = victim.set_invulnerable_time(host, 0);
-        }
-    }
-    Flow::Continue
 }

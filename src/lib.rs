@@ -58,19 +58,6 @@ impl Hooks for ScGuns {
         guns::server_tick(host, event);
     }
 
-    // As pelotas ferem o alvo por inteiro (zeram a invulnerabilidade dele antes do dano).
-    fn hears_projectile_impacts(&self, _: &dyn Host, event: &mut HearsProjectileImpactsEvent) {
-        event.hears = guns::hears_impacts();
-    }
-
-    fn projectile_impact(
-        &self,
-        host: &mut dyn ServerHost,
-        event: &mut ProjectileImpactEvent<'_>,
-    ) -> Flow {
-        guns::impact(host, event)
-    }
-
     fn client_tick_post(&self, host: &mut dyn ClientHost, _: &mut ClientTickPostEvent) {
         blueprint_screen::tick(host);
         guns::client_tick(host);
