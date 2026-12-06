@@ -1,9 +1,10 @@
 // As armas: o clique esquerdo com uma arma na mao principal pede um tiro ao servidor, que confere tudo (a arma
 // na mao, o intervalo e a municao), gasta a municao e dispara uma flecha. A flecha e um projetil de verdade do
 // Minecraft: o motor cuida do voo, da gravidade, da colisao e do dano. Por enquanto e 1 flecha por tiro em todas
-// as armas; as pelotas, a dispersao e o ritmo de cada arma entram depois. A flecha quebra blocos frageis no caminho.
+// as armas; as pelotas, a dispersao e a recarga manual entram depois. A flecha quebra blocos frageis no caminho.
 
 use mod_api::*;
+use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 struct Gun {
@@ -14,6 +15,11 @@ struct Gun {
     damage: f64,
     // A durabilidade gasta por tiro. O total de cada arma fica no JSON do item (minecraft:max_damage).
     wear: i32,
+    // O ritmo do mod original: o intervalo entre tiros do mesmo carregador (rate), quantos tiros ele leva
+    // (maxAmmo) e o tempo da recarga (reloadTimer), tudo em ticks.
+    rate: i32,
+    magazine: u8,
+    reload: i32,
 }
 
 static GUNS: [Gun; 5] = [
@@ -22,38 +28,51 @@ static GUNS: [Gun; 5] = [
         ammo: "scguns:powder_and_ball",
         damage: 12.0,
         wear: 1,
+        rate: 6,
+        magazine: 1,
+        reload: 50,
     },
     Gun {
         id: "scguns:flintlock_pistol",
         ammo: "scguns:powder_and_ball",
         damage: 10.0,
         wear: 1,
+        rate: 6,
+        magazine: 1,
+        reload: 45,
     },
     Gun {
         id: "scguns:handcannon",
         ammo: "scguns:grapeshot",
         damage: 15.5,
         wear: 1,
+        rate: 6,
+        magazine: 1,
+        reload: 45,
     },
     Gun {
         id: "scguns:blunderbuss",
         ammo: "scguns:grapeshot",
         damage: 17.0,
         wear: 1,
+        rate: 6,
+        magazine: 1,
+        reload: 100,
     },
     Gun {
         id: "scguns:doublet",
         ammo: "scguns:grapeshot",
         damage: 16.0,
         wear: 1,
+        rate: 16,
+        magazine: 2,
+        reload: 100,
     },
 ];
 
 // A velocidade da flecha em blocos por tick. O dano da flecha do Minecraft e velocidade x dano base, entao o
 // dano base e o dano da arma dividido por ela.
 const SPEED: f64 = 3.0;
-// O intervalo entre tiros, em ticks (20 = 1 segundo).
-const COOLDOWN_TICKS: i32 = 20;
 // A flecha sai um pouco a frente dos olhos, para nao nascer dentro do jogador.
 const MUZZLE: f64 = 0.8;
 
@@ -76,6 +95,27 @@ struct Bullet {
 }
 
 static BULLETS: Mutex<Vec<Bullet>> = Mutex::new(Vec::new());
+
+// Quantos tiros de cada carregador cada jogador ja deu com cada arma. O servidor so precisa disto para as armas
+// de mais de um tiro (o Duplete): a ultima do carregador espera a recarga inteira.
+static MAGAZINES: Mutex<BTreeMap<(u128, &'static str), u8>> = Mutex::new(BTreeMap::new());
+
+// O tempo ate o proximo tiro, em ticks. As armas de 1 tiro precisam recarregar a cada disparo, entao esperam a
+// recarga inteira (o `rate` de 6 ticks do original so vale entre tiros do mesmo carregador).
+fn next_wait(player: u128, gun: &'static Gun) -> i32 {
+    if gun.magazine <= 1 {
+        return gun.reload;
+    }
+    let mut fired = MAGAZINES.lock().unwrap();
+    let count = fired.entry((player, gun.id)).or_insert(0);
+    *count += 1;
+    if *count >= gun.magazine {
+        *count = 0;
+        gun.reload
+    } else {
+        gun.rate
+    }
+}
 
 // A mensagem "atirar", do cliente para o servidor (o numero que ela leva nao e usado).
 static FIRE: Mutex<Option<ToServer<VarInt>>> = Mutex::new(None);
@@ -220,7 +260,7 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef) {
         let _ = player.set_inventory_slot(host, slot, stack.shrink(1));
     }
     let _ = living.hurt_and_break(host, EquipmentSlot::MainHand, gun.wear);
-    let _ = player.set_item_cooldown(host, gun.id, COOLDOWN_TICKS);
+    let _ = player.set_item_cooldown(host, gun.id, next_wait(player.uuid(), gun));
     let _ = level.play_sound(
         host,
         "minecraft:entity.firework_rocket.blast",
