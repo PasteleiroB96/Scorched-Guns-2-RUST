@@ -1,7 +1,8 @@
 // As armas: o clique esquerdo com uma arma na mao principal pede um tiro ao servidor, que confere tudo (a arma
 // na mao, o intervalo e a municao), gasta a municao e dispara uma flecha. A flecha e um projetil de verdade do
 // Minecraft: o motor cuida do voo, da gravidade, da colisao e do dano. Por enquanto e 1 flecha por tiro em todas
-// as armas; as pelotas, a dispersao e a recarga manual entram depois. A flecha quebra blocos frageis no caminho.
+// as armas; as pelotas e a dispersao entram depois. A arma leva a municao carregada dentro dela (custom_data.loaded)
+// e a tecla de recarga a enche com a do inventario. A flecha quebra blocos frageis no caminho.
 
 use mod_api::*;
 use std::collections::BTreeMap;
@@ -96,6 +97,20 @@ struct Bullet {
 
 static BULLETS: Mutex<Vec<Bullet>> = Mutex::new(Vec::new());
 
+// Uma recarga em andamento: ela vale enquanto o jogador segura a mesma arma no mesmo espaco.
+struct Reload {
+    player: u128,
+    gun: &'static Gun,
+    slot: usize,
+    left: i32,
+}
+
+static RELOADS: Mutex<Vec<Reload>> = Mutex::new(Vec::new());
+
+const MOD_ID: &str = "scguns";
+// O id da tecla de recarregar (registrada em lib.rs).
+const RELOAD_KEY: &str = "reload";
+
 // Quantos tiros de cada carregador cada jogador ja deu com cada arma. O servidor so precisa disto para as armas
 // de mais de um tiro (o Duplete): a ultima do carregador espera a recarga inteira.
 static MAGAZINES: Mutex<BTreeMap<(u128, &'static str), u8>> = Mutex::new(BTreeMap::new());
@@ -120,8 +135,15 @@ fn next_wait(player: u128, gun: &'static Gun) -> i32 {
 // A mensagem "atirar", do cliente para o servidor (o numero que ela leva nao e usado).
 static FIRE: Mutex<Option<ToServer<VarInt>>> = Mutex::new(None);
 
-pub fn keep(token: ToServer<VarInt>) {
-    *FIRE.lock().unwrap() = Some(token);
+// A mensagem "recarregar", do cliente para o servidor.
+static RELOAD: Mutex<Option<ToServer<VarInt>>> = Mutex::new(None);
+
+pub fn keep(fire: ToServer<VarInt>) {
+    *FIRE.lock().unwrap() = Some(fire);
+}
+
+pub fn keep_reload(reload: ToServer<VarInt>) {
+    *RELOAD.lock().unwrap() = Some(reload);
 }
 
 fn gun_for(host: &dyn Host, stack: &ItemStack) -> Option<&'static Gun> {
@@ -133,6 +155,15 @@ fn gun_for(host: &dyn Host, stack: &ItemStack) -> Option<&'static Gun> {
     })
 }
 
+// A arma que o jogador segura na mao principal (no cliente), se for uma das nossas.
+fn held_gun(host: &mut dyn ClientHost) -> Option<&'static Gun> {
+    let held = host
+        .local_player()
+        .and_then(|player| host.living(player.entity()))
+        .and_then(|living| living.hand_item(host, Hand::Main))?;
+    gun_for(host, &held)
+}
+
 // O clique esquerdo no cliente. Com uma arma na mao principal ele nunca ataca nem quebra bloco: e cancelado, e
 // um clique novo (nao a tecla segurada) pede o tiro ao servidor.
 pub fn attack_key(
@@ -142,14 +173,7 @@ pub fn attack_key(
     if event.key != InteractionKey::Attack || event.hand != Hand::Main {
         return Flow::Continue;
     }
-    let held = host
-        .local_player()
-        .and_then(|player| host.living(player.entity()))
-        .and_then(|living| living.hand_item(host, Hand::Main));
-    let Some(held) = held else {
-        return Flow::Continue;
-    };
-    if gun_for(host, &held).is_none() {
+    if held_gun(host).is_none() {
         return Flow::Continue;
     }
     if event.attempt == InteractionAttempt::Press {
@@ -160,12 +184,69 @@ pub fn attack_key(
     Flow::Cancel
 }
 
+// A tecla de recarregar, conferida a cada tick do cliente. O clique da tecla e sempre consumido (sem tela
+// aberta), e so vira pedido ao servidor com uma de nossas armas na mao.
+pub fn client_tick(host: &mut dyn ClientHost) {
+    if host.consume_click(MOD_ID, RELOAD_KEY) && held_gun(host).is_some() {
+        if let Some(token) = RELOAD.lock().unwrap().as_ref() {
+            let _ = token.send(host, &VarInt(0));
+        }
+    }
+}
+
 // O pedido de tiro chegou ao servidor.
 pub fn fire(cx: &mut dyn IPayloadContext) -> Result<(), String> {
     let player = cx.player().map_err(|_| "sem jogador".to_string())?;
     let host = cx.server_host().map_err(|_| "sem servidor".to_string())?;
     shoot(host, player);
     Ok(())
+}
+
+// Quantas balas a arma tem carregadas (custom_data.loaded).
+fn loaded(stack: &ItemStack) -> i32 {
+    let Some(components) = stack.components() else {
+        return 0;
+    };
+    let nbt = components.as_nbt();
+    let Some(Tag::Compound(data)) = nbt.get(&"minecraft:custom_data".into()) else {
+        return 0;
+    };
+    match data.get(&"loaded".into()) {
+        Some(Tag::Int(count)) => *count,
+        _ => 0,
+    }
+}
+
+// A mesma arma com `count` balas carregadas, sem apagar o resto do custom_data.
+fn with_loaded(stack: &ItemStack, count: i32) -> Option<ItemStack> {
+    let mut data = crate::blueprint::stored_data(stack);
+    data.insert("loaded".into(), Tag::Int(count));
+    let mut patch = Compound::new();
+    patch.insert("minecraft:custom_data".into(), Tag::Compound(data));
+    let mut new = stack.clone();
+    new.apply_components(&patch).ok()?;
+    Some(new)
+}
+
+// Os montes de municao desta arma no inventario do jogador: (espaco, monte).
+fn ammo_stacks(host: &dyn Host, player: PlayerRef, gun: &Gun) -> Vec<(u32, ItemStack)> {
+    let key = Identifier::parse(gun.ammo)
+        .ok()
+        .and_then(|id| host.item_key(&id));
+    let (Some(key), Some(slots)) = (key, player.inventory_slots(host)) else {
+        return Vec::new();
+    };
+    slots
+        .into_iter()
+        .filter(|(_, stack)| stack.item() == key)
+        .collect()
+}
+
+// Toca um som na posicao dos olhos do jogador, para quem estiver perto.
+fn sound(host: &mut dyn ServerHost, player: PlayerRef, name: &str, volume: f32, pitch: f32) {
+    if let (Some(level), Some(at)) = (player.level(host), player.entity().eye_position(host)) {
+        let _ = level.play_sound(host, name, at, SoundSource::Players, volume, pitch);
+    }
 }
 
 // O servidor nao confia no cliente: a arma, a direcao, o intervalo e a municao saem do que ele mesmo ve.
@@ -183,39 +264,20 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef) {
     if player.has_item_cooldown(host, gun.id) != Some(false) {
         return;
     }
-    let (Some(eye), Some(look), Some(level), Some(dimension)) = (
+    let (Some(eye), Some(look), Some(dimension)) = (
         entity.eye_position(host),
         entity.view_vector(host),
-        player.level(host),
         player.dimension(host),
     ) else {
         return;
     };
 
-    // A municao: no Criativo nao gasta; senao precisa de uma no inventario.
-    let mut spent = None;
-    if player.has_infinite_materials(host) != Some(true) {
-        let ammo = Identifier::parse(gun.ammo)
-            .ok()
-            .and_then(|id| host.item_key(&id));
-        spent = ammo.and_then(|key| {
-            player
-                .inventory_slots(host)?
-                .into_iter()
-                .find(|(_, stack)| stack.item() == key)
-        });
-        if spent.is_none() {
-            // Sem municao: so o clique da arma vazia.
-            let _ = level.play_sound(
-                host,
-                "minecraft:block.dispenser.fail",
-                eye,
-                SoundSource::Players,
-                0.6,
-                1.4,
-            );
-            return;
-        }
+    // Fora do Criativo a arma precisa ter municao carregada (a tecla de recarga enche a arma).
+    let creative = player.has_infinite_materials(host) == Some(true);
+    let rounds = loaded(&held);
+    if !creative && rounds < 1 {
+        sound(host, player, "minecraft:block.dispenser.fail", 0.6, 1.4);
+        return;
     }
 
     // A flecha: nasce a frente dos olhos, com a velocidade na direcao do olhar. O dono e o dano base ficam
@@ -247,7 +309,6 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef) {
     let _ = projectile.set_owner(host, Some(entity));
     let _ = projectile.set_base_damage(host, gun.damage / SPEED);
     let _ = projectile.set_pickup(host, ArrowPickup::Disallowed);
-
     BULLETS.lock().unwrap().push(Bullet {
         id,
         dimension,
@@ -255,20 +316,125 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef) {
         age: 0,
     });
 
-    // So depois do tiro sair e que a municao e gasta, e a arma se desgasta.
-    if let Some((slot, stack)) = spent {
-        let _ = player.set_inventory_slot(host, slot, stack.shrink(1));
-    }
+    // So depois do tiro sair e que a municao carregada e gasta, e a arma se desgasta. No Criativo a espera
+    // segue o carregador da arma; fora dele, a espera entre os tiros do carregador e o `rate`.
+    let wait = if creative {
+        next_wait(player.uuid(), gun)
+    } else {
+        if let (Some(new), Some(slot)) = (with_loaded(&held, rounds - 1), player.selected_slot(host)) {
+            let _ = player.set_inventory_slot(host, slot as u32, Some(new));
+        }
+        gun.rate
+    };
     let _ = living.hurt_and_break(host, EquipmentSlot::MainHand, gun.wear);
-    let _ = player.set_item_cooldown(host, gun.id, next_wait(player.uuid(), gun));
-    let _ = level.play_sound(
-        host,
-        "minecraft:entity.firework_rocket.blast",
-        eye,
-        SoundSource::Players,
-        1.0,
-        1.0,
-    );
+    let _ = player.set_item_cooldown(host, gun.id, wait);
+    sound(host, player, "minecraft:entity.firework_rocket.blast", 1.0, 1.0);
+}
+
+// O pedido de recarga chegou ao servidor.
+pub fn reload(cx: &mut dyn IPayloadContext) -> Result<(), String> {
+    let player = cx.player().map_err(|_| "sem jogador".to_string())?;
+    let host = cx.server_host().map_err(|_| "sem servidor".to_string())?;
+    start_reload(host, player);
+    Ok(())
+}
+
+// Comeca a recarga se a arma na mao tem lugar, ha municao no inventario e a arma nao esta esperando. A espera
+// do item (e a barra sobre ele) dura a recarga inteira, e tambem impede o tiro enquanto ela corre.
+fn start_reload(host: &mut dyn ServerHost, player: PlayerRef) {
+    let Some(living) = host.living(player.entity()) else {
+        return;
+    };
+    let Some(held) = living.hand_item(host, Hand::Main) else {
+        return;
+    };
+    let Some(gun) = gun_for(host, &held) else {
+        return;
+    };
+    // No Criativo nao ha recarga, e uma arma cheia nao recarrega.
+    if player.has_infinite_materials(host) == Some(true)
+        || player.has_item_cooldown(host, gun.id) != Some(false)
+        || loaded(&held) >= i32::from(gun.magazine)
+    {
+        return;
+    }
+    let Some(slot) = player.selected_slot(host) else {
+        return;
+    };
+    if ammo_stacks(host, player, gun).is_empty() {
+        sound(host, player, "minecraft:block.dispenser.fail", 0.6, 1.4);
+        return;
+    }
+    RELOADS.lock().unwrap().push(Reload {
+        player: player.uuid(),
+        gun,
+        slot,
+        left: gun.reload,
+    });
+    let _ = player.set_item_cooldown(host, gun.id, gun.reload);
+    sound(host, player, "minecraft:item.crossbow.loading_start", 0.8, 1.0);
+}
+
+// O tick das recargas em andamento.
+fn tick_reloads(host: &mut dyn ServerHost) {
+    let mut reloads = std::mem::take(&mut *RELOADS.lock().unwrap());
+    if reloads.is_empty() {
+        return;
+    }
+    reloads.retain_mut(|reload| reload_step(host, reload));
+    RELOADS.lock().unwrap().extend(reloads);
+}
+
+// Um tick de recarga. Devolve se ela continua: nao quando o jogador saiu, trocou de arma ou de espaco, ou ela
+// terminou.
+fn reload_step(host: &mut dyn ServerHost, reload: &mut Reload) -> bool {
+    let Some(player) = host.player(reload.player) else {
+        return false;
+    };
+    let same_gun = host
+        .living(player.entity())
+        .and_then(|living| living.hand_item(host, Hand::Main))
+        .and_then(|held| gun_for(host, &held))
+        .is_some_and(|gun| gun.id == reload.gun.id);
+    if !same_gun || player.selected_slot(host) != Some(reload.slot) {
+        let _ = player.remove_item_cooldown(host, reload.gun.id);
+        return false;
+    }
+    reload.left -= 1;
+    if reload.left > 0 {
+        return true;
+    }
+    finish_reload(host, player, reload.gun, reload.slot);
+    false
+}
+
+// A recarga terminou: passa a municao do inventario para a arma, ate encher o carregador.
+fn finish_reload(host: &mut dyn ServerHost, player: PlayerRef, gun: &'static Gun, slot: usize) {
+    let Some(held) = host
+        .living(player.entity())
+        .and_then(|living| living.hand_item(host, Hand::Main))
+    else {
+        return;
+    };
+    let have = loaded(&held).max(0);
+    let mut needed = u32::from(gun.magazine).saturating_sub(have as u32);
+    let mut taken = 0;
+    for (index, stack) in ammo_stacks(host, player, gun) {
+        if needed == 0 {
+            break;
+        }
+        let take = needed.min(stack.count());
+        let _ = player.set_inventory_slot(host, index, stack.shrink(take));
+        needed -= take;
+        taken += take;
+    }
+    if taken == 0 {
+        return;
+    }
+    if let Some(new) = with_loaded(&held, have + taken as i32) {
+        let _ = player.set_inventory_slot(host, slot as u32, Some(new));
+    }
+    sound(host, player, "minecraft:item.crossbow.loading_end", 0.8, 1.0);
 }
 
 // O tick do servidor: cada flecha de tiro tem o caminho conferido, e os blocos frageis nele se quebram.
@@ -276,6 +442,7 @@ pub fn server_tick(host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
     if !matches!(event.phase, ServerTickPhase::ServerTickEnd { .. }) {
         return;
     }
+    tick_reloads(host);
     let mut bullets = std::mem::take(&mut *BULLETS.lock().unwrap());
     if bullets.is_empty() {
         return;

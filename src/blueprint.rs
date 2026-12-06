@@ -91,7 +91,7 @@ fn set_recipe(host: &mut dyn ServerHost, player: PlayerRef, page: usize) {
 }
 
 // Tudo o que o item ja guarda em custom_data (a receita antiga, dados de outros mods...).
-fn stored_data(stack: &ItemStack) -> Compound {
+pub(crate) fn stored_data(stack: &ItemStack) -> Compound {
     let Some(components) = stack.components() else {
         return Compound::new();
     };

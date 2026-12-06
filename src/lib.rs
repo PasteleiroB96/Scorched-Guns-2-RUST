@@ -60,6 +60,7 @@ impl Hooks for ScGuns {
 
     fn client_tick_post(&self, host: &mut dyn ClientHost, _: &mut ClientTickPostEvent) {
         blueprint_screen::tick(host);
+        guns::client_tick(host);
     }
 
     fn register(&self, registrar: &mut dyn Registrar, _: &RegistrationContext) {
@@ -78,7 +79,16 @@ impl Hooks for ScGuns {
                 |_: VarInt, cx: &mut dyn IPayloadContext| guns::fire(cx),
             );
             guns::keep(fire);
+            let reload = view.play_to_server_typed::<VarInt>(
+                PayloadId("scguns:reload".into()),
+                |_: VarInt, cx: &mut dyn IPayloadContext| guns::reload(cx),
+            );
+            guns::keep_reload(reload);
         }
+        // A tecla de recarregar (R), que o jogador troca em Controles.
+        registrar.register_key_mapping(
+            KeyRegistration::new("reload", "key.keyboard.r").label("key.scguns.reload"),
+        );
         let block = registrar.block_key(BENCH);
         registrar.block_container(&block, bench::container());
         let bench_type = registrar
