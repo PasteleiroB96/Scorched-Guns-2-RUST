@@ -2,7 +2,7 @@
 
 Port do **Scorched Guns 2** (Ribs498 e equipe) para o **Horizon** (Minecraft Rust Edition, Minecraft 26.3).
 
-**Versão 0.5.2 — nível Antigo, com o primeiro disparo.**
+**Versão 0.5.3 — nível Antigo, com disparo e recarga.**
 
 ## O que já funciona
 
@@ -11,9 +11,11 @@ Port do **Scorched Guns 2** (Ribs498 e equipe) para o **Horizon** (Minecraft Rus
 - **Bancada de Armas:** bloco com tela própria, 12 espaços e as receitas das 5 armas. Ela vira de frente para quem a coloca. Ao retirar a arma, gasta um de cada ingrediente (o Projeto Antigo fica). Só fabrica a arma cuja receita está gravada no Projeto Antigo; sem receita definida, não fabrica nada.
 - **Projeto Antigo:** o clique direito, com ele na mão principal, abre a tela própria do mod: a folha azul com a grade da receita, o nome e a descrição da arma (em português) e os botões `<` e `>` para trocar de receita. "Definir receita" grava a receita no próprio item, sem apagar outros dados que ele guarde, e a folha ganha um visto verde quando a receita da página é a gravada. Trocar de receita toca o som de virar página do livro, e definir a receita toca o som do bibliotecário no atril. "Concluído" fecha a tela.
 
-## Disparo (primeira versão)
+## Disparo e recarga
 
-O clique **esquerdo** com uma arma na mão principal dispara uma flecha, que é um projétil de verdade do Minecraft. Cada tiro gasta 1 munição do inventário (Pólvora e Bala no Mosquete e na Pistola de Pederneira, e Metralha nas outras três), exceto no Modo Criativo. O dano é o que o jogo original mostra em cada arma (Pistola 10, Mosquete 12, Canhão de Mão 15,5, Bacamarte 17 e Duplete 16), e o ritmo de cada arma segue o do mod original: as armas de 1 tiro esperam a recarga inteira entre os disparos (Mosquete 50 ticks, Pistola e Canhão de Mão 45, Bacamarte 100), e o Duplete leva 2 tiros, com 16 ticks entre eles e 100 para recarregar. A recarga manual ainda não existe: por enquanto o próprio intervalo faz esse papel, e a barra de recarga aparece sobre o item. Cada tiro gasta 1 de durabilidade (256 em cada arma), e a arma quebra no fim. A flecha quebra blocos frágeis por onde passa: tudo com dureza até 0,7 (tocha, vidro, Glowstone, lâmpada, trilho...), menos terra, areia, folhas, plantas e os outros blocos da lista `data/scguns/tags/block/bullet_unbreakable.json`. O clique direito ainda não faz nada: ele fica reservado para a mira.
+O clique **esquerdo** com uma arma na mão principal dispara uma flecha, que é um projétil de verdade do Minecraft. A arma leva a munição **carregada dentro dela** (1 bala no Mosquete, na Pistola de Pederneira, no Canhão de Mão e no Bacamarte, e 2 no Duplete). Sem bala carregada, o clique só faz o som de arma vazia. A tecla **R** (que você troca em Controles) recarrega: leva o tempo de cada arma (Mosquete 50 ticks, Pistola e Canhão de Mão 45, Bacamarte e Duplete 100) e passa a munição do inventário para a arma. Trocar de item ou de espaço durante a recarga a cancela. A munição é Pólvora e Bala no Mosquete e na Pistola de Pederneira, e Metralha nas outras três. As armas novas vêm vazias. No Modo Criativo não há munição nem recarga.
+
+Entre dois tiros do mesmo carregador há uma espera curta (6 ticks, ou 16 no Duplete). O dano é o que o jogo original mostra em cada arma (Pistola 10, Mosquete 12, Canhão de Mão 15,5, Bacamarte 17 e Duplete 16). Cada tiro gasta 1 de durabilidade (256 em cada arma), e a arma quebra no fim. A flecha quebra blocos frágeis por onde passa: tudo com dureza até 0,7 (tocha, vidro, Glowstone, lâmpada, trilho...), menos terra, areia, folhas, plantas e os outros blocos da lista `data/scguns/tags/block/bullet_unbreakable.json`. O clique direito ainda não faz nada: ele fica reservado para a mira.
 
 ## Receitas de mesa
 
@@ -26,7 +28,7 @@ As receitas de mesa do mod (a Bancada de Armas, o Projeto Antigo, o Cano de Pedr
 
 ## O que ainda falta
 
-- Recarga manual, recuo, dispersão, as pelotas das armas de Metralha, os sons e as animações das armas, e a mira (clique direito).
+- Recuo, dispersão, as pelotas das armas de Metralha, os sons e as animações das armas, e a mira (clique direito).
 - Os outros níveis de armas, mobs e o pacote de sons.
 
 ## Instalação
