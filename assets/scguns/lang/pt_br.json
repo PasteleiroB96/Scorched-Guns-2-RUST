@@ -11,5 +11,6 @@
   "item.scguns.doublet": "Duplete",
   "block.scguns.gun_bench": "Bancada de Armas",
   "container.scguns.gun_bench": "Bancada de Armas",
-  "item.scguns.gunpowder_dust": "Punhado de Pólvora"
+  "item.scguns.gunpowder_dust": "Punhado de Pólvora",
+  "key.scguns.reload": "Recarregar arma"
 }
