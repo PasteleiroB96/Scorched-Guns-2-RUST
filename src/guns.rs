@@ -35,6 +35,9 @@ struct Gun {
     falloff_min: f64,
     // Quanto o campo de visao fecha ao mirar (1.0 nao muda nada, menos que isso aproxima a imagem).
     aim_zoom: f32,
+    // O recuo da camera a cada tiro, em graus: quanto ela sobe e o desvio maximo para o lado.
+    recoil_up: f32,
+    recoil_side: f32,
 }
 
 static GUNS: [Gun; 5] = [
@@ -54,6 +57,8 @@ static GUNS: [Gun; 5] = [
         falloff_end: 81.25,
         falloff_min: 0.75,
         aim_zoom: 0.6,
+        recoil_up: 4.5,
+        recoil_side: 0.5,
     },
     Gun {
         id: "scguns:flintlock_pistol",
@@ -71,6 +76,8 @@ static GUNS: [Gun; 5] = [
         falloff_end: 37.5,
         falloff_min: 0.45,
         aim_zoom: 0.8,
+        recoil_up: 2.5,
+        recoil_side: 0.4,
     },
     Gun {
         id: "scguns:handcannon",
@@ -88,6 +95,8 @@ static GUNS: [Gun; 5] = [
         falloff_end: 15.0,
         falloff_min: 0.2,
         aim_zoom: 0.9,
+        recoil_up: 5.5,
+        recoil_side: 0.7,
     },
     Gun {
         id: "scguns:blunderbuss",
@@ -105,6 +114,8 @@ static GUNS: [Gun; 5] = [
         falloff_end: 22.5,
         falloff_min: 0.3,
         aim_zoom: 0.9,
+        recoil_up: 6.5,
+        recoil_side: 0.8,
     },
     Gun {
         id: "scguns:doublet",
@@ -122,6 +133,8 @@ static GUNS: [Gun; 5] = [
         falloff_end: 20.0,
         falloff_min: 0.2,
         aim_zoom: 0.9,
+        recoil_up: 6.0,
+        recoil_side: 0.7,
     },
 ];
 
@@ -205,6 +218,13 @@ pub fn keep(fire: ToServer<VarInt>) {
     *FIRE.lock().unwrap() = Some(fire);
 }
 
+// A mensagem "recuo", do servidor para o cliente: o numero e (arma x 2 + 1 se estava mirando).
+static RECOIL_MSG: Mutex<Option<ToClient<VarInt>>> = Mutex::new(None);
+
+pub fn keep_recoil(recoil: ToClient<VarInt>) {
+    *RECOIL_MSG.lock().unwrap() = Some(recoil);
+}
+
 pub fn keep_reload(reload: ToServer<VarInt>) {
     *RELOAD.lock().unwrap() = Some(reload);
 }
@@ -247,6 +267,83 @@ pub fn compute_fov_modifier(host: &dyn ClientHost, event: &mut ComputeFovModifie
     }
 }
 
+// O recuo da camera, no cliente: quantos graus ainda faltam subir, virar de lado e voltar.
+struct Recoil {
+    rise: f32,
+    side: f32,
+    recover: f32,
+}
+
+static RECOIL: Mutex<Recoil> = Mutex::new(Recoil {
+    rise: 0.0,
+    side: 0.0,
+    recover: 0.0,
+});
+
+// Que parte da subida volta sozinha depois do tiro (o resto fica: uma rajada faz a mira derivar para cima).
+const RECOIL_RECOVER: f32 = 0.5;
+
+// Mirando, o recuo fica esta parte do que seria.
+const AIM_RECOIL: f32 = 0.5;
+
+// O servidor avisou que o tiro saiu: soma o recuo da arma ao que ja falta aplicar.
+pub fn recoiled(value: i32) -> Result<(), String> {
+    let aiming = value & 1 != 0;
+    let Some(gun) = usize::try_from(value >> 1).ok().and_then(|index| GUNS.get(index)) else {
+        return Ok(());
+    };
+    let scale = if aiming { AIM_RECOIL } else { 1.0 };
+    let side = (random() as f32 * 2.0 - 1.0) * gun.recoil_side * scale;
+    let mut recoil = RECOIL.lock().unwrap();
+    recoil.rise += gun.recoil_up * scale;
+    recoil.recover += gun.recoil_up * scale * RECOIL_RECOVER;
+    recoil.side += side;
+    Ok(())
+}
+
+// Um passo do recuo por tick: a camera sobe (metade do que falta a cada tick), vira de lado do mesmo jeito e, so
+// depois de subir, uma parte volta aos poucos. No Minecraft o angulo vertical negativo e olhar para cima.
+fn apply_recoil(host: &mut dyn ClientHost) {
+    let (pitch_by, yaw_by) = {
+        let mut recoil = RECOIL.lock().unwrap();
+        let mut pitch = 0.0_f32;
+        if recoil.rise > 0.01 {
+            let step = recoil.rise * 0.5;
+            recoil.rise -= step;
+            pitch -= step;
+        } else {
+            pitch -= recoil.rise;
+            recoil.rise = 0.0;
+            if recoil.recover > 0.01 {
+                let step = recoil.recover * 0.25;
+                recoil.recover -= step;
+                pitch += step;
+            } else {
+                recoil.recover = 0.0;
+            }
+        }
+        let yaw = if recoil.side.abs() > 0.01 {
+            let step = recoil.side * 0.5;
+            recoil.side -= step;
+            step
+        } else {
+            recoil.side = 0.0;
+            0.0
+        };
+        (pitch, yaw)
+    };
+    if pitch_by == 0.0 && yaw_by == 0.0 {
+        return;
+    }
+    let Some(entity) = host.local_player().map(|player| player.entity()) else {
+        return;
+    };
+    let Some([yaw, pitch]) = host.entity_rotation(entity) else {
+        return;
+    };
+    let _ = host.set_local_rotation(yaw + yaw_by, pitch + pitch_by);
+}
+
 // O clique esquerdo no cliente. Com uma arma na mao principal ele nunca ataca nem quebra bloco: e cancelado, e
 // um clique novo (nao a tecla segurada) pede o tiro ao servidor.
 pub fn attack_key(
@@ -271,6 +368,7 @@ pub fn attack_key(
 // A tecla de recarregar, conferida a cada tick do cliente. O clique da tecla e sempre consumido (sem tela
 // aberta), e so vira pedido ao servidor com uma de nossas armas na mao.
 pub fn client_tick(host: &mut dyn ClientHost) {
+    apply_recoil(host);
     if host.consume_click(MOD_ID, RELOAD_KEY) && held_gun(host).is_some() {
         if let Some(token) = RELOAD.lock().unwrap().as_ref() {
             let _ = token.send(host, &VarInt(0));
@@ -282,7 +380,12 @@ pub fn client_tick(host: &mut dyn ClientHost) {
 pub fn fire(aim: i32, cx: &mut dyn IPayloadContext) -> Result<(), String> {
     let player = cx.player().map_err(|_| "sem jogador".to_string())?;
     let host = cx.server_host().map_err(|_| "sem servidor".to_string())?;
-    shoot(host, player, aim != 0);
+    let aiming = aim != 0;
+    let shot = shoot(host, player, aiming);
+    // O tiro saiu: avisa o atirador para o cliente dele dar o recuo da camera (arma e se estava mirando).
+    if let (Some(index), Some(token)) = (shot, RECOIL_MSG.lock().unwrap().as_ref()) {
+        let _ = token.reply(cx, &VarInt(index * 2 + i32::from(aiming)));
+    }
     Ok(())
 }
 
@@ -334,26 +437,27 @@ fn sound(host: &mut dyn ServerHost, player: PlayerRef, name: &str, volume: f32, 
 }
 
 // O servidor nao confia no cliente: a arma, a direcao, o intervalo e a municao saem do que ele mesmo ve.
-fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) {
+fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> Option<i32> {
     let entity = player.entity();
     let Some(living) = host.living(entity) else {
-        return;
+        return None;
     };
     let Some(held) = living.hand_item(host, Hand::Main) else {
-        return;
+        return None;
     };
     let Some(gun) = gun_for(host, &held) else {
-        return;
+        return None;
     };
+    let index = GUNS.iter().position(|each| std::ptr::eq(each, gun))? as i32;
     if player.has_item_cooldown(host, gun.id) != Some(false) {
-        return;
+        return None;
     }
     let (Some(eye), Some(look), Some(dimension)) = (
         entity.eye_position(host),
         entity.view_vector(host),
         player.dimension(host),
     ) else {
-        return;
+        return None;
     };
 
     // Fora do Criativo a arma precisa ter municao carregada (a tecla de recarga enche a arma).
@@ -361,7 +465,7 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) {
     let rounds = loaded(&held);
     if !creative && rounds < 1 {
         sound(host, player, "minecraft:block.dispenser.fail", 0.6, 1.4);
-        return;
+        return None;
     }
 
     // As flechas: nascem a frente dos olhos, na direcao do olhar (espalhada, se a arma tiver dispersao). O dano
@@ -391,7 +495,7 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) {
         }
     }
     if fired == 0 {
-        return;
+        return None;
     }
 
     // So depois do tiro sair e que a municao carregada e gasta, e a arma se desgasta. No Criativo a espera
@@ -407,6 +511,7 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) {
     let _ = living.hurt_and_break(host, EquipmentSlot::MainHand, gun.wear);
     let _ = player.set_item_cooldown(host, gun.id, wait);
     sound(host, player, "minecraft:entity.firework_rocket.blast", 1.0, 1.0);
+    Some(index)
 }
 
 // Cria uma flecha com o dono, o dano base e a velocidade da arma na direcao dada. O dono e o dano base ficam por

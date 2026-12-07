@@ -97,6 +97,11 @@ impl Hooks for ScGuns {
                 |value: VarInt, cx: &mut dyn IPayloadContext| guns::fire(value.0, cx),
             );
             guns::keep(fire);
+            let recoil = view.play_to_client_typed::<VarInt>(
+                PayloadId("scguns:recoil".into()),
+                |value: VarInt, _: &mut dyn IPayloadContext| guns::recoiled(value.0),
+            );
+            guns::keep_recoil(recoil);
             let reload = view.play_to_server_typed::<VarInt>(
                 PayloadId("scguns:reload".into()),
                 |_: VarInt, cx: &mut dyn IPayloadContext| guns::reload(cx),
