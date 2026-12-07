@@ -335,13 +335,11 @@ fn apply_recoil(host: &mut dyn ClientHost) {
     if pitch_by == 0.0 && yaw_by == 0.0 {
         return;
     }
-    let Some(entity) = host.local_player().map(|player| player.entity()) else {
+    // O angulo atual vem da camera do jogo (o cliente nao le a rotacao do jogador de outro jeito).
+    let Some(camera) = host.camera() else {
         return;
     };
-    let Some([yaw, pitch]) = host.entity_rotation(entity) else {
-        return;
-    };
-    let _ = host.set_local_rotation(yaw + yaw_by, pitch + pitch_by);
+    let _ = host.set_local_rotation(camera.yaw + yaw_by, camera.pitch + pitch_by);
 }
 
 // O clique esquerdo no cliente. Com uma arma na mao principal ele nunca ataca nem quebra bloco: e cancelado, e
