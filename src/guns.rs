@@ -33,6 +33,8 @@ struct Gun {
     falloff_start: f64,
     falloff_end: f64,
     falloff_min: f64,
+    // Quanto o campo de visao fecha ao mirar (1.0 nao muda nada, menos que isso aproxima a imagem).
+    aim_zoom: f32,
 }
 
 static GUNS: [Gun; 5] = [
@@ -51,6 +53,7 @@ static GUNS: [Gun; 5] = [
         falloff_start: 35.0,
         falloff_end: 81.25,
         falloff_min: 0.75,
+        aim_zoom: 0.6,
     },
     Gun {
         id: "scguns:flintlock_pistol",
@@ -67,6 +70,7 @@ static GUNS: [Gun; 5] = [
         falloff_start: 15.0,
         falloff_end: 37.5,
         falloff_min: 0.45,
+        aim_zoom: 0.8,
     },
     Gun {
         id: "scguns:handcannon",
@@ -83,6 +87,7 @@ static GUNS: [Gun; 5] = [
         falloff_start: 5.0,
         falloff_end: 15.0,
         falloff_min: 0.2,
+        aim_zoom: 0.9,
     },
     Gun {
         id: "scguns:blunderbuss",
@@ -99,6 +104,7 @@ static GUNS: [Gun; 5] = [
         falloff_start: 7.5,
         falloff_end: 22.5,
         falloff_min: 0.3,
+        aim_zoom: 0.9,
     },
     Gun {
         id: "scguns:doublet",
@@ -115,6 +121,7 @@ static GUNS: [Gun; 5] = [
         falloff_start: 7.5,
         falloff_end: 20.0,
         falloff_min: 0.2,
+        aim_zoom: 0.9,
     },
 ];
 
@@ -122,6 +129,9 @@ static GUNS: [Gun; 5] = [
 // velocidade da arma. A gravidade da flecha fica ligada: a bala cai aos poucos e as armas nao alcancam longe.
 // O maximo de flechas por tiro, por seguranca.
 const MAX_PELLETS: u8 = 32;
+
+// Mirando, a dispersao das pelotas fica esta parte do que seria.
+const AIM_SPREAD: f64 = 0.5;
 // A flecha sai um pouco a frente dos olhos, para nao nascer dentro do jogador.
 const MUZZLE: f64 = 0.8;
 
@@ -185,7 +195,7 @@ fn next_wait(player: u128, gun: &'static Gun) -> i32 {
     }
 }
 
-// A mensagem "atirar", do cliente para o servidor (o numero que ela leva nao e usado).
+// A mensagem "atirar", do cliente para o servidor. O numero que ela leva diz se o jogador estava mirando (1) ou nao (0).
 static FIRE: Mutex<Option<ToServer<VarInt>>> = Mutex::new(None);
 
 // A mensagem "recarregar", do cliente para o servidor.
@@ -209,12 +219,32 @@ fn gun_for(host: &dyn Host, stack: &ItemStack) -> Option<&'static Gun> {
 }
 
 // A arma que o jogador segura na mao principal (no cliente), se for uma das nossas.
-fn held_gun(host: &mut dyn ClientHost) -> Option<&'static Gun> {
+fn held_gun(host: &dyn ClientHost) -> Option<&'static Gun> {
     let held = host
         .local_player()
         .and_then(|player| host.living(player.entity()))
         .and_then(|living| living.hand_item(host, Hand::Main))?;
     gun_for(host, &held)
+}
+
+// Se o jogador esta mirando: o botao de usar (o direito) segurado, sem tela aberta, com uma de nossas armas na mao
+// principal. Devolve a arma.
+fn aiming(host: &dyn ClientHost) -> Option<&'static Gun> {
+    if !host.playing() {
+        return None;
+    }
+    let down = matches!(host.mapping("key.use"), Ok(Some(mapping)) if mapping.down);
+    if !down {
+        return None;
+    }
+    held_gun(host)
+}
+
+// O campo de visao ao mirar: fecha pela quantidade da arma. O jogo ja suaviza a troca (entrar e sair da mira).
+pub fn compute_fov_modifier(host: &dyn ClientHost, event: &mut ComputeFovModifierEvent<'_>) {
+    if let Some(gun) = aiming(host) {
+        event.modifier *= gun.aim_zoom;
+    }
 }
 
 // O clique esquerdo no cliente. Com uma arma na mao principal ele nunca ataca nem quebra bloco: e cancelado, e
@@ -230,8 +260,9 @@ pub fn attack_key(
         return Flow::Continue;
     }
     if event.attempt == InteractionAttempt::Press {
+        let aim = i32::from(aiming(host).is_some());
         if let Some(token) = FIRE.lock().unwrap().as_ref() {
-            let _ = token.send(host, &VarInt(0));
+            let _ = token.send(host, &VarInt(aim));
         }
     }
     Flow::Cancel
@@ -248,10 +279,10 @@ pub fn client_tick(host: &mut dyn ClientHost) {
 }
 
 // O pedido de tiro chegou ao servidor.
-pub fn fire(cx: &mut dyn IPayloadContext) -> Result<(), String> {
+pub fn fire(aim: i32, cx: &mut dyn IPayloadContext) -> Result<(), String> {
     let player = cx.player().map_err(|_| "sem jogador".to_string())?;
     let host = cx.server_host().map_err(|_| "sem servidor".to_string())?;
-    shoot(host, player);
+    shoot(host, player, aim != 0);
     Ok(())
 }
 
@@ -303,7 +334,7 @@ fn sound(host: &mut dyn ServerHost, player: PlayerRef, name: &str, volume: f32, 
 }
 
 // O servidor nao confia no cliente: a arma, a direcao, o intervalo e a municao saem do que ele mesmo ve.
-fn shoot(host: &mut dyn ServerHost, player: PlayerRef) {
+fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) {
     let entity = player.entity();
     let Some(living) = host.living(entity) else {
         return;
@@ -344,9 +375,14 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef) {
     let pellets = gun.pellets.clamp(1, MAX_PELLETS);
     let mut fired = 0;
     let damage = gun.damage / f64::from(pellets);
+    let spread = if aiming {
+        gun.spread * AIM_SPREAD
+    } else {
+        gun.spread
+    };
     for _ in 0..pellets {
-        let direction = if gun.spread > 0.0 {
-            scatter(look, gun.spread)
+        let direction = if spread > 0.0 {
+            scatter(look, spread)
         } else {
             look
         };

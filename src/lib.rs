@@ -53,6 +53,11 @@ impl Hooks for ScGuns {
         guns::attack_key(host, event)
     }
 
+    // A mira (botao direito segurado com uma arma): fecha o campo de visao.
+    fn compute_fov_modifier(&self, host: &dyn ClientHost, event: &mut ComputeFovModifierEvent<'_>) {
+        guns::compute_fov_modifier(host, event);
+    }
+
     // As flechas dos tiros quebram os blocos frageis por onde passam.
     fn server_tick(&self, host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
         guns::server_tick(host, event);
@@ -89,7 +94,7 @@ impl Hooks for ScGuns {
             blueprint_screen::keep(set_recipe);
             let fire = view.play_to_server_typed::<VarInt>(
                 PayloadId("scguns:fire".into()),
-                |_: VarInt, cx: &mut dyn IPayloadContext| guns::fire(cx),
+                |value: VarInt, cx: &mut dyn IPayloadContext| guns::fire(value.0, cx),
             );
             guns::keep(fire);
             let reload = view.play_to_server_typed::<VarInt>(
