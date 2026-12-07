@@ -57,8 +57,8 @@ static GUNS: [Gun; 5] = [
         falloff_end: 81.25,
         falloff_min: 0.75,
         aim_zoom: 0.6,
-        recoil_up: 4.5,
-        recoil_side: 0.5,
+        recoil_up: 6.75,
+        recoil_side: 0.75,
     },
     Gun {
         id: "scguns:flintlock_pistol",
@@ -76,8 +76,8 @@ static GUNS: [Gun; 5] = [
         falloff_end: 37.5,
         falloff_min: 0.45,
         aim_zoom: 0.8,
-        recoil_up: 2.5,
-        recoil_side: 0.4,
+        recoil_up: 3.75,
+        recoil_side: 0.6,
     },
     Gun {
         id: "scguns:handcannon",
@@ -95,8 +95,8 @@ static GUNS: [Gun; 5] = [
         falloff_end: 15.0,
         falloff_min: 0.2,
         aim_zoom: 0.9,
-        recoil_up: 5.5,
-        recoil_side: 0.7,
+        recoil_up: 8.25,
+        recoil_side: 1.05,
     },
     Gun {
         id: "scguns:blunderbuss",
@@ -114,8 +114,8 @@ static GUNS: [Gun; 5] = [
         falloff_end: 22.5,
         falloff_min: 0.3,
         aim_zoom: 0.9,
-        recoil_up: 6.5,
-        recoil_side: 0.8,
+        recoil_up: 9.75,
+        recoil_side: 1.2,
     },
     Gun {
         id: "scguns:doublet",
@@ -133,8 +133,8 @@ static GUNS: [Gun; 5] = [
         falloff_end: 20.0,
         falloff_min: 0.2,
         aim_zoom: 0.9,
-        recoil_up: 6.0,
-        recoil_side: 0.7,
+        recoil_up: 9.0,
+        recoil_side: 1.05,
     },
 ];
 
