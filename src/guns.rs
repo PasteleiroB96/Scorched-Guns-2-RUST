@@ -29,7 +29,7 @@ struct Gun {
     speed: f64,
     life: u32,
     // A queda do dano com a distancia ate onde atirou: ate `falloff_start` blocos o dano e inteiro, dai cai em linha
-    // reta ate `falloff_end` blocos e ali fica com `falloff_min` do dano (o mod original: damageFalloff*, com as distancias 25% maiores).
+    // reta ate `falloff_end` blocos e ali fica com `falloff_min` do dano (o mod original: damageFalloff*, com as distancias 25% maiores; la a queda e em linha reta, aqui e curva).
     falloff_start: f64,
     falloff_end: f64,
     falloff_min: f64,
@@ -732,7 +732,8 @@ pub fn impact(host: &mut dyn ServerHost, event: &mut ProjectileImpactEvent<'_>) 
 }
 
 // A parte do dano que sobra a esta distancia (em blocos): tudo ate `falloff_start`, `falloff_min` a partir de
-// `falloff_end` e uma linha reta entre os dois.
+// `falloff_end`. Entre os dois a perda cresce com o quadrado da distancia: o dano cai devagar no comeco e cada vez
+// mais rapido perto do fim, como a trajetoria da bala.
 fn falloff(gun: &Gun, blocks: f64) -> f64 {
     if blocks <= gun.falloff_start {
         1.0
@@ -740,6 +741,6 @@ fn falloff(gun: &Gun, blocks: f64) -> f64 {
         gun.falloff_min
     } else {
         let t = (blocks - gun.falloff_start) / (gun.falloff_end - gun.falloff_start);
-        1.0 - (1.0 - gun.falloff_min) * t
+        1.0 - (1.0 - gun.falloff_min) * t * t
     }
 }
