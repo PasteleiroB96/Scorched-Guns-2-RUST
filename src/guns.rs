@@ -109,8 +109,12 @@ struct Bullet {
     dimension: String,
     last: [f64; 3],
     age: u32,
-    // Se e uma pelota (um tiro de varias flechas): ela some ao parar e fere o alvo por inteiro.
+    // Se e uma pelota (um tiro de varias flechas): ela some ao parar e o mod mesmo causa o dano dela.
     pellet: bool,
+    // O dano que esta pelota causa a uma criatura (o total do tiro dividido entre as pelotas).
+    damage: f32,
+    // Se a pelota ja feriu alguem: no fim do tick ela some.
+    spent: bool,
 }
 
 static BULLETS: Mutex<Vec<Bullet>> = Mutex::new(Vec::new());
@@ -299,7 +303,7 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef) {
     }
 
     // As flechas: nascem a frente dos olhos, na direcao do olhar (espalhada, se a arma tiver dispersao). O dano
-    // do tiro e dividido entre elas. Se nenhuma sair, nada e gasto.
+    // do tiro e dividido por igual entre elas. Se nenhuma sair, nada e gasto.
     let pos = [
         eye[0] + look[0] * MUZZLE,
         eye[1] - 0.1 + look[1] * MUZZLE,
@@ -309,16 +313,8 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef) {
     let pellets = gun.pellets.clamp(1, MAX_PELLETS);
     let scatter_shot = pellets > 1;
     let mut fired = 0;
+    let damage = gun.damage / f64::from(pellets);
     for _ in 0..pellets {
-        // Uma arma de 1 flecha usa o dano inteiro; nas pelotas o dano total se reparte (ver `share`).
-        let damage = if scatter_shot {
-            share(gun.damage, pellets)
-        } else {
-            gun.damage
-        };
-        if damage <= 0.0 {
-            continue;
-        }
         let direction = if gun.spread > 0.0 {
             scatter(look, gun.spread)
         } else {
@@ -384,21 +380,10 @@ fn fire_arrow(
         last: pos,
         age: 0,
         pellet,
+        damage: damage as f32,
+        spent: false,
     });
     true
-}
-
-// O dano de uma pelota. A flecha do Minecraft fere em numeros inteiros (arredonda para cima), entao o dano
-// total se reparte sorteando: cada pelota leva a parte inteira da sua cota e, com a chance da parte quebrada,
-// mais 1. Assim o total esperado de um tiro que acerta tudo e o dano da arma, e as pelotas sem dano nem saem.
-fn share(total: f64, pellets: u8) -> f64 {
-    let each = total / f64::from(pellets);
-    let whole = each.floor();
-    if random() < each - whole {
-        whole + 1.0
-    } else {
-        whole
-    }
 }
 
 // Uma direcao dentro de um cone de `degrees` graus em volta de `look` (um vetor de tamanho 1).
@@ -585,6 +570,11 @@ fn follow(host: &mut dyn ServerHost, bullet: &mut Bullet) -> bool {
     let Some(arrow) = host.entity(bullet.id) else {
         return false;
     };
+    if bullet.spent {
+        // A pelota ja feriu alguem (o impacto foi cancelado e o dano, causado pelo mod): some.
+        let _ = arrow.discard(host);
+        return false;
+    }
     let Some(now) = arrow.position(host) else {
         return false;
     };
@@ -663,19 +653,42 @@ fn break_if_fragile(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) {
     let _ = level.destroy_block(host, pos, true, None, false);
 }
 
-// O impacto de uma pelota em uma criatura. Depois de levar dano, o alvo fica 20 ticks com um tempo de espera de
-// dano (LivingEntity.damageCooldownTime): enquanto ele passa de 10, uma pancada so fere no que passa da anterior.
-// Sem zerar isso, so a primeira pelota de um tiro feriria e as outras, no mesmo instante, seriam ignoradas.
+// O impacto de uma pelota em uma criatura. O jogo reune os impactos do tick e roda este aviso para todos, em
+// sequencia, so depois aplicando os danos: zerar o tempo de espera de dano aqui nao adiantaria, porque as
+// 18 pelotas ainda feririam uma por vez com a espera de volta (so a primeira valeria). Entao o mod causa o dano
+// de cada pelota aqui mesmo, zerando a espera antes, e cancela o impacto para a flecha nao ferir de novo. A flecha
+// some no fim do tick. (Uma pelota que acerta um jogador nao passa por aqui e fere como uma flecha comum.)
 pub fn impact(host: &mut dyn ServerHost, event: &mut ProjectileImpactEvent<'_>) -> Flow {
-    let ours = BULLETS
-        .lock()
-        .unwrap()
-        .iter()
-        .any(|bullet| bullet.pellet && bullet.id == event.projectile);
-    if ours {
-        if let Some(victim) = event.entity.and_then(|id| host.entity(id)) {
-            let _ = victim.set_damage_cooldown_time(host, 0);
-        }
+    // So as pelotas, e so os acertos em criaturas: um bloco segue o caminho normal.
+    let Some(target) = event.entity else {
+        return Flow::Continue;
+    };
+    let (damage, already) = {
+        let mut bullets = BULLETS.lock().unwrap();
+        let Some(bullet) = bullets
+            .iter_mut()
+            .find(|bullet| bullet.pellet && bullet.id == event.projectile)
+        else {
+            return Flow::Continue;
+        };
+        let already = bullet.spent;
+        bullet.spent = true;
+        (bullet.damage, already)
+    };
+    if already {
+        // O impacto repetido de uma pelota que ja feriu: nao fere de novo.
+        return Flow::Cancel;
     }
-    Flow::Continue
+    let Some(victim) = host.entity(target) else {
+        return Flow::Cancel;
+    };
+    let arrow = host.entity(event.projectile);
+    let owner = if event.owner == 0 {
+        None
+    } else {
+        host.entity(event.owner)
+    };
+    let _ = victim.set_damage_cooldown_time(host, 0);
+    let _ = victim.hurt(host, "minecraft:arrow", damage, arrow, owner);
+    Flow::Cancel
 }
