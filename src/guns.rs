@@ -663,13 +663,9 @@ fn break_if_fragile(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) {
     let _ = level.destroy_block(host, pos, true, None, false);
 }
 
-// Se alguma pelota esta no ar, o servidor quer ouvir os impactos (so entao o jogo paga por isso).
-pub fn hears_impacts() -> bool {
-    BULLETS.lock().unwrap().iter().any(|bullet| bullet.pellet)
-}
-
-// O impacto de uma pelota em uma criatura: o alvo fica invulneravel por um instante depois de levar dano, e
-// sem zerar isso so a primeira pelota de um tiro feriria (as outras, no mesmo instante, seriam ignoradas).
+// O impacto de uma pelota em uma criatura. Depois de levar dano, o alvo fica 20 ticks com um tempo de espera de
+// dano (LivingEntity.damageCooldownTime): enquanto ele passa de 10, uma pancada so fere no que passa da anterior.
+// Sem zerar isso, so a primeira pelota de um tiro feriria e as outras, no mesmo instante, seriam ignoradas.
 pub fn impact(host: &mut dyn ServerHost, event: &mut ProjectileImpactEvent<'_>) -> Flow {
     let ours = BULLETS
         .lock()
@@ -678,7 +674,7 @@ pub fn impact(host: &mut dyn ServerHost, event: &mut ProjectileImpactEvent<'_>) 
         .any(|bullet| bullet.pellet && bullet.id == event.projectile);
     if ours {
         if let Some(victim) = event.entity.and_then(|id| host.entity(id)) {
-            let _ = victim.set_invulnerable_time(host, 0);
+            let _ = victim.set_damage_cooldown_time(host, 0);
         }
     }
     Flow::Continue

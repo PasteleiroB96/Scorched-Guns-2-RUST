@@ -58,9 +58,9 @@ impl Hooks for ScGuns {
         guns::server_tick(host, event);
     }
 
-    // As pelotas ferem o alvo por inteiro (zeram a invulnerabilidade dele antes do dano).
+    // As pelotas ferem o alvo por inteiro (zeram o tempo de espera de dano dele antes do dano).
     fn hears_projectile_impacts(&self, _: &dyn Host, event: &mut HearsProjectileImpactsEvent) {
-        event.hears = guns::hears_impacts();
+        event.hears = true;
     }
 
     fn projectile_impact(
