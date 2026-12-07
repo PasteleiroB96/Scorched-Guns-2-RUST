@@ -2,7 +2,7 @@
 
 Port do **Scorched Guns 2** (Ribs498 e equipe) para o **Horizon** (Minecraft Rust Edition, Minecraft 26.3).
 
-**Versão 0.5.6 — nível Antigo, com disparo e recarga.**
+**Versão 0.5.7 — nível Antigo, com disparo e recarga.**
 
 ## O que já funciona
 
@@ -15,7 +15,7 @@ Port do **Scorched Guns 2** (Ribs498 e equipe) para o **Horizon** (Minecraft Rus
 
 O clique **esquerdo** com uma arma na mão principal dispara uma flecha, que é um projétil de verdade do Minecraft. A arma leva a munição **carregada dentro dela** (1 bala no Mosquete, na Pistola de Pederneira, no Canhão de Mão e no Bacamarte, e 2 no Duplete). Sem bala carregada, o clique só faz o som de arma vazia. A tecla **R** (que você troca em Controles) recarrega: leva o tempo de cada arma (Mosquete 50 ticks, Pistola e Canhão de Mão 45, Bacamarte e Duplete 100) e passa a munição do inventário para a arma. Trocar de item ou de espaço durante a recarga a cancela. A munição é Pólvora e Bala no Mosquete e na Pistola de Pederneira, e Metralha nas outras três. As armas novas vêm vazias. No Modo Criativo não há munição nem recarga.
 
-Entre dois tiros do mesmo carregador há uma espera curta (6 ticks, ou 16 no Duplete). O dano é o que o jogo original mostra em cada arma (Pistola 10, Mosquete 12, Canhão de Mão 15,5, Bacamarte 17 e Duplete 16). Cada tiro gasta 1 de durabilidade (256 em cada arma), e a arma quebra no fim. A flecha quebra blocos frágeis por onde passa: tudo com dureza até 0,7 (tocha, vidro, Glowstone, lâmpada, trilho...), menos terra, areia, folhas, plantas e os outros blocos da lista `data/scguns/tags/block/bullet_unbreakable.json`. As armas de Metralha disparam várias pelotas por tiro, espalhadas como no original (Canhão de Mão e Duplete: 18 pelotas em 10°; Bacamarte: 25 em 5,75°), e o dano total do tiro é o da arma, repartido entre as pelotas. As pelotas somem ao parar. O clique direito ainda não faz nada: ele fica reservado para a mira.
+Entre dois tiros do mesmo carregador há uma espera curta (6 ticks, ou 16 no Duplete). O dano é o que o jogo original mostra em cada arma (Pistola 10, Mosquete 12, Canhão de Mão 15,5, Bacamarte 17 e Duplete 16). Cada tiro gasta 1 de durabilidade (256 em cada arma), e a arma quebra no fim. A flecha quebra blocos frágeis por onde passa: tudo com dureza até 0,7 (tocha, vidro, Glowstone, lâmpada, trilho...), menos terra, areia, folhas, plantas e os outros blocos da lista `data/scguns/tags/block/bullet_unbreakable.json`. As armas de Metralha disparam várias pelotas por tiro, espalhadas como no original (Canhão de Mão e Duplete: 18 pelotas em 10°; Bacamarte: 25 em 5,75°), e o dano total do tiro é o da arma, repartido por igual entre as pelotas (cada pelota que acerta causa a sua parte). As pelotas somem ao parar. O clique direito ainda não faz nada: ele fica reservado para a mira.
 
 ## Receitas de mesa
 
