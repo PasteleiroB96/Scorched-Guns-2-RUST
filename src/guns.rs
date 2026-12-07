@@ -29,7 +29,7 @@ struct Gun {
     speed: f64,
     life: u32,
     // A queda do dano com a distancia ate onde atirou: ate `falloff_start` blocos o dano e inteiro, dai cai em linha
-    // reta ate `falloff_end` blocos e ali fica com `falloff_min` do dano (o mod original: damageFalloff*).
+    // reta ate `falloff_end` blocos e ali fica com `falloff_min` do dano (o mod original: damageFalloff*, com as distancias 25% maiores).
     falloff_start: f64,
     falloff_end: f64,
     falloff_min: f64,
@@ -48,8 +48,8 @@ static GUNS: [Gun; 5] = [
         spread: 0.0,
         speed: 7.0,
         life: 40,
-        falloff_start: 28.0,
-        falloff_end: 65.0,
+        falloff_start: 35.0,
+        falloff_end: 81.25,
         falloff_min: 0.75,
     },
     Gun {
@@ -64,8 +64,8 @@ static GUNS: [Gun; 5] = [
         spread: 0.0,
         speed: 4.0,
         life: 50,
-        falloff_start: 12.0,
-        falloff_end: 30.0,
+        falloff_start: 15.0,
+        falloff_end: 37.5,
         falloff_min: 0.45,
     },
     Gun {
@@ -80,8 +80,8 @@ static GUNS: [Gun; 5] = [
         spread: 10.0,
         speed: 5.0,
         life: 28,
-        falloff_start: 4.0,
-        falloff_end: 12.0,
+        falloff_start: 5.0,
+        falloff_end: 15.0,
         falloff_min: 0.2,
     },
     Gun {
@@ -96,8 +96,8 @@ static GUNS: [Gun; 5] = [
         spread: 5.75,
         speed: 5.0,
         life: 35,
-        falloff_start: 6.0,
-        falloff_end: 18.0,
+        falloff_start: 7.5,
+        falloff_end: 22.5,
         falloff_min: 0.3,
     },
     Gun {
@@ -112,8 +112,8 @@ static GUNS: [Gun; 5] = [
         spread: 10.0,
         speed: 5.0,
         life: 35,
-        falloff_start: 6.0,
-        falloff_end: 16.0,
+        falloff_start: 7.5,
+        falloff_end: 20.0,
         falloff_min: 0.2,
     },
 ];
