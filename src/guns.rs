@@ -721,11 +721,14 @@ pub fn impact(host: &mut dyn ServerHost, event: &mut ProjectileImpactEvent<'_>) 
         .and_then(|arrow| arrow.position(host))
         .map_or(0.0, |at| distance(origin, at));
     let _ = victim.set_damage_cooldown_time(host, 0);
+    // O empurrao: o jogo empurra para onde a flecha do golpe voava, e cada pelota voa num angulo um pouco diferente,
+    // entao o mob era empurrado para varios lados. Com o atirador como causador direto o empurrao sai do atirador
+    // (como num golpe corpo a corpo), igual para todas as pelotas. Sem atirador, volta a ser a flecha.
     let _ = victim.hurt(
         host,
         "minecraft:arrow",
         damage * falloff(gun, reach) as f32,
-        arrow,
+        owner.or(arrow),
         owner,
     );
     Flow::Cancel
