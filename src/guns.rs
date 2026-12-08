@@ -448,6 +448,9 @@ pub fn attack_key(
             let _ = token.send(host, &VarInt(aim));
         }
     }
+    // Cancelar o clique nao impede o braco de balancar: sem isto o balanco padrao do jogo levanta a arma a cada tiro
+    // e se mistura com o coice (e os outros jogadores veem o braco batendo).
+    event.swing_hand = false;
     Flow::Cancel
 }
 
