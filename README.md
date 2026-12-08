@@ -2,7 +2,7 @@
 
 Port do **Scorched Guns 2** (Ribs498 e equipe) para o **Horizon** (Minecraft Rust Edition, Minecraft 26.3).
 
-**Versão 0.8.1 — nível Antigo, com disparo, recarga e física dos tiros.**
+**Versão 0.8.2 — nível Antigo, com disparo, recarga e física dos tiros.**
 
 ## O que já funciona
 
