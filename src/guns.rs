@@ -363,7 +363,7 @@ fn apply_recoil(host: &mut dyn ClientHost) {
 }
 
 // A arma na mao principal, em primeira pessoa, a cada quadro: se e uma de nossas armas, o motor das animacoes
-// soma o coice a pose da mao.
+// soma a pose da mira e o coice a pose da mao.
 pub fn render_hand(host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) -> Flow {
     if !matches!(event.render.hand, Hand::Main) {
         return Flow::Continue;
@@ -371,11 +371,14 @@ pub fn render_hand(host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) -
     let Some(stack) = event.render.stack else {
         return Flow::Continue;
     };
-    if gun_for(host, stack).is_none() {
+    let Some(gun) = gun_for(host, stack) else {
         return Flow::Continue;
-    }
+    };
+    let is_aiming = aiming(host).is_some();
     let partial = event.render.partial;
     animation::apply(
+        gun.id,
+        is_aiming,
         partial,
         &mut event.render.translation,
         &mut event.render.rotation,

@@ -1,7 +1,9 @@
 // O motor das animacoes das armas na mao (primeira pessoa): so o essencial para elas acontecerem.
 // Cada animacao e um arquivo JSON em `assets/<namespace>/gun_animations/<tipo>/<arma>.json`, lido na recarga dos
-// recursos (resource packs podem trocar ou acrescentar). Uma arma sem arquivo usa a animacao padrao.
-// Tipo hoje: `shot` (o coice do tiro). Os hooks que o jogo chama ficam no lib.rs e so repassam para ca.
+// recursos (resource packs podem trocar ou acrescentar). Uma arma sem arquivo usa a animacao padrao do tipo.
+// Tipos hoje: `shot` (o coice do tiro) e `aim` (a pose ao mirar). Os hooks que o jogo chama ficam no lib.rs e so
+// repassam para ca. Translacoes em blocos e rotacoes em graus, no espaco da mao: +x direita, +y cima, +z vem para o
+// jogador, e um giro positivo no eixo x levanta o cano.
 
 use mod_api::serde_json::{self, Value};
 use mod_api::*;
@@ -9,12 +11,12 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex, RwLock};
 
-// A pasta de assets lida, e o tipo (subpasta) do coice.
+// A pasta de assets lida, e as subpastas de cada tipo.
 const DIRECTORY: &str = "gun_animations";
 const SHOT: &str = "shot";
+const AIM: &str = "aim";
 
-// Um coice: a pose no pico (translation em blocos, rotation em graus; +z vem para o jogador e um giro positivo no
-// eixo x levanta o cano) e os ticks que ele leva para subir ao pico e para voltar.
+// Um coice: a pose no pico e os ticks que ele leva para subir ao pico e para voltar.
 #[derive(Clone, Copy)]
 struct Shot {
     translation: [f32; 3],
@@ -23,7 +25,16 @@ struct Shot {
     fall: f32,
 }
 
-// A animacao de uma arma sem arquivo.
+// A pose da arma com a mira cheia e os ticks que ela leva para chegar (`enter`) e para sair (`exit`).
+#[derive(Clone, Copy)]
+struct Aim {
+    translation: [f32; 3],
+    rotation: [f32; 3],
+    enter: f32,
+    exit: f32,
+}
+
+// As animacoes de uma arma sem arquivo.
 const DEFAULT_SHOT: Shot = Shot {
     translation: [0.0, 0.0, 0.1],
     rotation: [8.0, 0.0, 0.0],
@@ -31,8 +42,16 @@ const DEFAULT_SHOT: Shot = Shot {
     fall: 5.0,
 };
 
-// Os coices lidos, pela id da arma (`scguns:musket`).
+const DEFAULT_AIM: Aim = Aim {
+    translation: [-0.4, 0.1, 0.0],
+    rotation: [0.0, 0.0, 0.0],
+    enter: 4.0,
+    exit: 3.0,
+};
+
+// As animacoes lidas, pela id da arma (`scguns:musket`).
 static SHOTS: RwLock<BTreeMap<String, Shot>> = RwLock::new(BTreeMap::new());
+static AIMS: RwLock<BTreeMap<String, Aim>> = RwLock::new(BTreeMap::new());
 
 // O coice que esta tocando: qual, quando comecou (em ticks do cliente) e a escala da pose.
 #[derive(Clone, Copy)]
@@ -44,11 +63,27 @@ struct Playing {
 
 static PLAYING: Mutex<Option<Playing>> = Mutex::new(None);
 
-// Os ticks do cliente, para saber ha quanto tempo o coice comecou.
+// O quanto da mira ja esta feita (0 a 1) e o instante (em ticks) do ultimo quadro que a conferiu.
+struct AimState {
+    amount: f32,
+    at: f32,
+}
+
+static AIM_STATE: Mutex<AimState> = Mutex::new(AimState {
+    amount: 0.0,
+    at: -1000.0,
+});
+
+// Os ticks do cliente, para contar o tempo das animacoes.
 static TICKS: AtomicU32 = AtomicU32::new(0);
 
 pub fn tick() {
     TICKS.fetch_add(1, AtomicOrdering::Relaxed);
+}
+
+// O instante atual em ticks, com a fracao do tick que ja passou.
+fn now(partial: f32) -> f32 {
+    TICKS.load(AtomicOrdering::Relaxed) as f32 + partial
 }
 
 // Comeca o coice da arma (o tiro saiu). `scale` reduz a pose (mirando, por exemplo).
@@ -67,7 +102,7 @@ pub fn play_shot(gun: &str, scale: f32) {
 }
 
 // A forma do coice (0 a 1) `ticks` depois do inicio: sobe ao pico rapido e volta devagar.
-fn curve(ticks: f32, rise: f32, fall: f32) -> f32 {
+fn shot_curve(ticks: f32, rise: f32, fall: f32) -> f32 {
     let (rise, fall) = (rise.max(0.01), fall.max(0.01));
     if ticks <= 0.0 {
         0.0
@@ -82,8 +117,44 @@ fn curve(ticks: f32, rise: f32, fall: f32) -> f32 {
     }
 }
 
-// Soma o coice atual a pose da mao neste quadro. `partial` e a fracao do tick ja passada.
-pub fn apply(partial: f32, translation: &mut [f32; 3], rotation: &mut [f32; 3]) {
+// Quanto da mira vale agora (0 a 1, com o comeco e o fim amaciados). Avanca pelo tempo que passou desde o ultimo
+// quadro: `enter` ticks para ir a 1 enquanto se mira, `exit` ticks para voltar a 0 depois. Um intervalo longo sem
+// quadros (a arma saiu da mao) recomeca do zero.
+fn aim_amount(aim: &Aim, aiming: bool, at: f32) -> f32 {
+    let mut state = AIM_STATE.lock().unwrap();
+    let mut elapsed = at - state.at;
+    if elapsed > 20.0 {
+        state.amount = 0.0;
+        elapsed = 0.0;
+    }
+    let elapsed = elapsed.max(0.0);
+    let rate = if aiming {
+        1.0 / aim.enter.max(0.01)
+    } else {
+        -1.0 / aim.exit.max(0.01)
+    };
+    state.amount = (state.amount + rate * elapsed).clamp(0.0, 1.0);
+    state.at = state.at.max(at);
+    state.amount * state.amount * (3.0 - 2.0 * state.amount)
+}
+
+// Soma a mira e o coice a pose da mao neste quadro. `partial` e a fracao do tick ja passada.
+pub fn apply(
+    gun: &str,
+    aiming: bool,
+    partial: f32,
+    translation: &mut [f32; 3],
+    rotation: &mut [f32; 3],
+) {
+    let at = now(partial);
+    let aim = AIMS.read().unwrap().get(gun).copied().unwrap_or(DEFAULT_AIM);
+    let held = aim_amount(&aim, aiming, at);
+    if held > 0.0 {
+        for axis in 0..3 {
+            translation[axis] += aim.translation[axis] * held;
+            rotation[axis] += aim.rotation[axis] * held;
+        }
+    }
     let Some(playing) = *PLAYING.lock().unwrap() else {
         return;
     };
@@ -91,7 +162,7 @@ pub fn apply(partial: f32, translation: &mut [f32; 3], rotation: &mut [f32; 3]) 
         .load(AtomicOrdering::Relaxed)
         .saturating_sub(playing.start) as f32
         + partial;
-    let amount = curve(ticks, playing.shot.rise, playing.shot.fall) * playing.scale;
+    let amount = shot_curve(ticks, playing.shot.rise, playing.shot.fall) * playing.scale;
     if amount > 0.0 {
         for axis in 0..3 {
             translation[axis] += playing.shot.translation[axis] * amount;
@@ -100,35 +171,45 @@ pub fn apply(partial: f32, translation: &mut [f32; 3], rotation: &mut [f32; 3]) 
     }
 }
 
-// Le um arquivo de coice. Um campo que falta usa o da animacao padrao.
-fn parse_shot(bytes: &[u8]) -> Option<Shot> {
-    let json: Value = serde_json::from_slice(bytes).ok()?;
-    let triple = |key: &str, default: [f32; 3]| -> [f32; 3] {
-        let Some(list) = json.get(key).and_then(Value::as_array) else {
-            return default;
-        };
-        let mut out = default;
-        for (slot, value) in out.iter_mut().zip(list) {
-            if let Some(number) = value.as_f64() {
-                *slot = number as f32;
-            }
+// Uma lista de tres numeros do arquivo; um campo que falta usa o padrao.
+fn read_triple(json: &Value, key: &str, default: [f32; 3]) -> [f32; 3] {
+    let Some(list) = json.get(key).and_then(Value::as_array) else {
+        return default;
+    };
+    let mut out = default;
+    for (slot, value) in out.iter_mut().zip(list) {
+        if let Some(number) = value.as_f64() {
+            *slot = number as f32;
         }
-        out
-    };
-    let number = |key: &str, default: f32| -> f32 {
-        json.get(key)
-            .and_then(Value::as_f64)
-            .map_or(default, |value| value as f32)
-    };
-    Some(Shot {
-        translation: triple("translation", DEFAULT_SHOT.translation),
-        rotation: triple("rotation", DEFAULT_SHOT.rotation),
-        rise: number("rise", DEFAULT_SHOT.rise),
-        fall: number("fall", DEFAULT_SHOT.fall),
-    })
+    }
+    out
 }
 
-// O leitor da pasta, registrado no lib.rs: le os coices a cada recarga dos recursos.
+fn read_number(json: &Value, key: &str, default: f32) -> f32 {
+    json.get(key)
+        .and_then(Value::as_f64)
+        .map_or(default, |value| value as f32)
+}
+
+fn read_shot(json: &Value) -> Shot {
+    Shot {
+        translation: read_triple(json, "translation", DEFAULT_SHOT.translation),
+        rotation: read_triple(json, "rotation", DEFAULT_SHOT.rotation),
+        rise: read_number(json, "rise", DEFAULT_SHOT.rise),
+        fall: read_number(json, "fall", DEFAULT_SHOT.fall),
+    }
+}
+
+fn read_aim(json: &Value) -> Aim {
+    Aim {
+        translation: read_triple(json, "translation", DEFAULT_AIM.translation),
+        rotation: read_triple(json, "rotation", DEFAULT_AIM.rotation),
+        enter: read_number(json, "enter", DEFAULT_AIM.enter),
+        exit: read_number(json, "exit", DEFAULT_AIM.exit),
+    }
+}
+
+// O leitor da pasta, registrado no lib.rs: le as animacoes a cada recarga dos recursos.
 struct Listener;
 
 impl ClientReloadListener for Listener {
@@ -137,19 +218,35 @@ impl ClientReloadListener for Listener {
         context: &ClientReloadContext,
     ) -> Result<Box<dyn ReloadApply>, ReloadResourceError> {
         let mut shots = BTreeMap::new();
-        let prefix = format!("{SHOT}/");
+        let mut aims = BTreeMap::new();
+        let shot_prefix = format!("{SHOT}/");
+        let aim_prefix = format!("{AIM}/");
         for id in context.list() {
-            let Some(name) = id.path().strip_prefix(prefix.as_str()) else {
+            let path = id.path();
+            let (is_aim, name) = if let Some(name) = path.strip_prefix(shot_prefix.as_str()) {
+                (false, name)
+            } else if let Some(name) = path.strip_prefix(aim_prefix.as_str()) {
+                (true, name)
+            } else {
                 continue;
             };
             // Um arquivo que nao le fica de fora, e o resto segue.
-            let Some(shot) = context.read(id).and_then(parse_shot) else {
+            let Some(json) = context
+                .read(id)
+                .and_then(|bytes| serde_json::from_slice::<Value>(bytes).ok())
+            else {
                 continue;
             };
-            shots.insert(format!("{}:{}", id.namespace(), name), shot);
+            let key = format!("{}:{}", id.namespace(), name);
+            if is_aim {
+                aims.insert(key, read_aim(&json));
+            } else {
+                shots.insert(key, read_shot(&json));
+            }
         }
         Ok(<dyn ReloadApply>::new(move || {
             *SHOTS.write().unwrap() = shots;
+            *AIMS.write().unwrap() = aims;
         }))
     }
 }
