@@ -1,6 +1,6 @@
 [package]
 name = "scguns"
-version = "0.8.2"
+version = "0.8.4"
 edition = "2021"
 publish = false
 
