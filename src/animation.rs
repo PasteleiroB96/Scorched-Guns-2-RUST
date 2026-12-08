@@ -1,7 +1,7 @@
 // O motor das animacoes das armas na mao (primeira pessoa): so o essencial para elas acontecerem.
 // Cada animacao e um arquivo JSON em `assets/<namespace>/gun_animations/<tipo>/<arma>.json`, lido na recarga dos
 // recursos (resource packs podem trocar ou acrescentar). Uma arma sem arquivo usa a animacao padrao.
-// Tipo hoje: `tiro` (o coice). Os hooks que o jogo chama ficam no lib.rs e so repassam para ca.
+// Tipo hoje: `shot` (o coice do tiro). Os hooks que o jogo chama ficam no lib.rs e so repassam para ca.
 
 use mod_api::serde_json::{self, Value};
 use mod_api::*;
@@ -11,9 +11,9 @@ use std::sync::{Arc, Mutex, RwLock};
 
 // A pasta de assets lida, e o tipo (subpasta) do coice.
 const DIRECTORY: &str = "gun_animations";
-const SHOT: &str = "tiro";
+const SHOT: &str = "shot";
 
-// Um coice: a pose no pico (translacao em blocos, rotacao em graus; +z vem para o jogador e um giro positivo no
+// Um coice: a pose no pico (translation em blocos, rotation em graus; +z vem para o jogador e um giro positivo no
 // eixo x levanta o cano) e os ticks que ele leva para subir ao pico e para voltar.
 #[derive(Clone, Copy)]
 struct Shot {
@@ -121,10 +121,10 @@ fn parse_shot(bytes: &[u8]) -> Option<Shot> {
             .map_or(default, |value| value as f32)
     };
     Some(Shot {
-        translation: triple("translacao", DEFAULT_SHOT.translation),
-        rotation: triple("rotacao", DEFAULT_SHOT.rotation),
-        rise: number("subida", DEFAULT_SHOT.rise),
-        fall: number("descida", DEFAULT_SHOT.fall),
+        translation: triple("translation", DEFAULT_SHOT.translation),
+        rotation: triple("rotation", DEFAULT_SHOT.rotation),
+        rise: number("rise", DEFAULT_SHOT.rise),
+        fall: number("fall", DEFAULT_SHOT.fall),
     })
 }
 
