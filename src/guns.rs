@@ -272,13 +272,24 @@ struct Recoil {
     rise: f32,
     side: f32,
     recover: f32,
+    // Quantos ticks a camera ainda fica levantada antes de comecar a descer.
+    hold: u32,
 }
 
 static RECOIL: Mutex<Recoil> = Mutex::new(Recoil {
     rise: 0.0,
     side: 0.0,
     recover: 0.0,
+    hold: 0,
 });
+
+// O tempo (em ticks) que a camera fica levantada no alto do recuo, antes de descer. Cada tiro novo comeca a espera
+// de novo, entao uma rajada continua subindo.
+const RECOIL_HOLD: u32 = 2;
+
+// Quando faltam menos graus que isto para subir (ou para descer), a camera termina o movimento de uma vez, sem o
+// rastro lento do fim.
+const RECOIL_SNAP: f32 = 0.25;
 
 // Que parte da subida volta sozinha depois do tiro (o resto fica: uma rajada faz a mira derivar para cima).
 const RECOIL_RECOVER: f32 = 0.5;
@@ -298,29 +309,33 @@ pub fn recoiled(value: i32) -> Result<(), String> {
     recoil.rise += gun.recoil_up * scale;
     recoil.recover += gun.recoil_up * scale * RECOIL_RECOVER;
     recoil.side += side;
+    recoil.hold = RECOIL_HOLD;
     Ok(())
 }
 
-// Um passo do recuo por tick: a camera sobe (metade do que falta a cada tick), vira de lado do mesmo jeito e, so
-// depois de subir, uma parte volta aos poucos. No Minecraft o angulo vertical negativo e olhar para cima.
+// Um passo do recuo por tick: a camera sobe (metade do que falta a cada tick, e o fim de uma vez), fica levantada
+// por RECOIL_HOLD ticks e so entao uma parte volta (um quarto do que falta a cada tick). Vira de lado do mesmo jeito
+// que sobe. No Minecraft o angulo vertical negativo e olhar para cima.
 fn apply_recoil(host: &mut dyn ClientHost) {
     let (pitch_by, yaw_by) = {
         let mut recoil = RECOIL.lock().unwrap();
         let mut pitch = 0.0_f32;
-        if recoil.rise > 0.01 {
+        if recoil.rise > RECOIL_SNAP {
             let step = recoil.rise * 0.5;
             recoil.rise -= step;
             pitch -= step;
-        } else {
+        } else if recoil.rise > 0.0 {
             pitch -= recoil.rise;
             recoil.rise = 0.0;
-            if recoil.recover > 0.01 {
-                let step = recoil.recover * 0.25;
-                recoil.recover -= step;
-                pitch += step;
-            } else {
-                recoil.recover = 0.0;
-            }
+        } else if recoil.hold > 0 {
+            recoil.hold -= 1;
+        } else if recoil.recover > RECOIL_SNAP {
+            let step = recoil.recover * 0.25;
+            recoil.recover -= step;
+            pitch += step;
+        } else {
+            pitch += recoil.recover;
+            recoil.recover = 0.0;
         }
         let yaw = if recoil.side.abs() > 0.01 {
             let step = recoil.side * 0.5;
