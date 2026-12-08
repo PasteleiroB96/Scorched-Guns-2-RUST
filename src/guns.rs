@@ -283,6 +283,9 @@ static RECOIL: Mutex<Recoil> = Mutex::new(Recoil {
     hold: 0,
 });
 
+// Que parte do que falta subir (e virar de lado) a camera cobre a cada tick.
+const RECOIL_CLIMB: f32 = 0.75;
+
 // O tempo (em ticks) que a camera fica levantada no alto do recuo, antes de descer. Cada tiro novo comeca a espera
 // de novo, entao uma rajada continua subindo.
 const RECOIL_HOLD: u32 = 2;
@@ -313,7 +316,7 @@ pub fn recoiled(value: i32) -> Result<(), String> {
     Ok(())
 }
 
-// Um passo do recuo por tick: a camera sobe (metade do que falta a cada tick, e o fim de uma vez), fica levantada
+// Um passo do recuo por tick: a camera sobe (RECOIL_CLIMB do que falta a cada tick, e o fim de uma vez), fica levantada
 // por RECOIL_HOLD ticks e so entao uma parte volta (um quarto do que falta a cada tick). Vira de lado do mesmo jeito
 // que sobe. No Minecraft o angulo vertical negativo e olhar para cima.
 fn apply_recoil(host: &mut dyn ClientHost) {
@@ -321,7 +324,7 @@ fn apply_recoil(host: &mut dyn ClientHost) {
         let mut recoil = RECOIL.lock().unwrap();
         let mut pitch = 0.0_f32;
         if recoil.rise > RECOIL_SNAP {
-            let step = recoil.rise * 0.5;
+            let step = recoil.rise * RECOIL_CLIMB;
             recoil.rise -= step;
             pitch -= step;
         } else if recoil.rise > 0.0 {
@@ -338,7 +341,7 @@ fn apply_recoil(host: &mut dyn ClientHost) {
             recoil.recover = 0.0;
         }
         let yaw = if recoil.side.abs() > 0.01 {
-            let step = recoil.side * 0.5;
+            let step = recoil.side * RECOIL_CLIMB;
             recoil.side -= step;
             step
         } else {
