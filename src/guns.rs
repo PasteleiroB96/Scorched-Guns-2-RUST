@@ -4,6 +4,7 @@
 // as armas; as pelotas e a dispersao entram depois. A arma leva a municao carregada dentro dela (custom_data.loaded)
 // e a tecla de recarga a enche com a do inventario. A flecha quebra blocos frageis no caminho.
 
+use crate::animation;
 use mod_api::*;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
