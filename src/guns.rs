@@ -6,6 +6,7 @@
 
 use mod_api::*;
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU32, Ordering as AtomicOrdering};
 use std::sync::Mutex;
 
 struct Gun {
@@ -313,6 +314,11 @@ pub fn recoiled(value: i32) -> Result<(), String> {
     recoil.recover += gun.recoil_up * scale * RECOIL_RECOVER;
     recoil.side += side;
     recoil.hold = RECOIL_HOLD;
+    *KICK.lock().unwrap() = Some(Kick {
+        start: CLIENT_TICKS.load(AtomicOrdering::Relaxed),
+        back: gun.recoil_up * scale * KICK_BACK_PER_DEGREE,
+        tilt: gun.recoil_up * scale * KICK_TILT_PER_DEGREE,
+    });
     Ok(())
 }
 
@@ -360,6 +366,70 @@ fn apply_recoil(host: &mut dyn ClientHost) {
     let _ = host.set_local_rotation(camera.yaw + yaw_by, camera.pitch + pitch_by);
 }
 
+// O coice da arma na mao (primeira pessoa): quando o tiro saiu e o quanto a arma recua e inclina.
+#[derive(Clone, Copy)]
+struct Kick {
+    start: u32,
+    // Quanto a arma vem para tras (em blocos) e inclina o cano para cima (em graus) no pico do coice.
+    back: f32,
+    tilt: f32,
+}
+
+static KICK: Mutex<Option<Kick>> = Mutex::new(None);
+
+// Os ticks do cliente, para saber ha quanto tempo o tiro saiu.
+static CLIENT_TICKS: AtomicU32 = AtomicU32::new(0);
+
+// O coice e proporcional ao recuo da camera da arma: blocos e graus de coice por grau de recuo.
+const KICK_BACK_PER_DEGREE: f32 = 0.018;
+const KICK_TILT_PER_DEGREE: f32 = 1.4;
+
+// A duracao do coice, em ticks: sobe ao pico rapido e volta devagar.
+const KICK_RISE: f32 = 1.0;
+const KICK_FALL: f32 = 5.0;
+
+// A forma do coice (0 a 1) `ticks` depois do tiro.
+fn kick_curve(ticks: f32) -> f32 {
+    if ticks <= 0.0 {
+        0.0
+    } else if ticks < KICK_RISE {
+        let u = ticks / KICK_RISE;
+        1.0 - (1.0 - u) * (1.0 - u)
+    } else if ticks < KICK_RISE + KICK_FALL {
+        let u = (ticks - KICK_RISE) / KICK_FALL;
+        (1.0 - u) * (1.0 - u)
+    } else {
+        0.0
+    }
+}
+
+// A arma na mao principal, em primeira pessoa, a cada quadro: o coice a empurra para tras e inclina o cano para cima.
+// No espaco da mao +z vem para o jogador, e um giro positivo em torno do eixo x levanta o que esta a frente.
+pub fn render_hand(host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) -> Flow {
+    if !matches!(event.render.hand, Hand::Main) {
+        return Flow::Continue;
+    }
+    let Some(stack) = event.render.stack else {
+        return Flow::Continue;
+    };
+    if gun_for(host, stack).is_none() {
+        return Flow::Continue;
+    }
+    let Some(kick) = *KICK.lock().unwrap() else {
+        return Flow::Continue;
+    };
+    let ticks = CLIENT_TICKS
+        .load(AtomicOrdering::Relaxed)
+        .saturating_sub(kick.start) as f32
+        + event.render.partial;
+    let amount = kick_curve(ticks);
+    if amount > 0.0 {
+        event.render.translation[2] += kick.back * amount;
+        event.render.rotation[0] += kick.tilt * amount;
+    }
+    Flow::Continue
+}
+
 // O clique esquerdo no cliente. Com uma arma na mao principal ele nunca ataca nem quebra bloco: e cancelado, e
 // um clique novo (nao a tecla segurada) pede o tiro ao servidor.
 pub fn attack_key(
@@ -384,6 +454,7 @@ pub fn attack_key(
 // A tecla de recarregar, conferida a cada tick do cliente. O clique da tecla e sempre consumido (sem tela
 // aberta), e so vira pedido ao servidor com uma de nossas armas na mao.
 pub fn client_tick(host: &mut dyn ClientHost) {
+    CLIENT_TICKS.fetch_add(1, AtomicOrdering::Relaxed);
     apply_recoil(host);
     if host.consume_click(MOD_ID, RELOAD_KEY) && held_gun(host).is_some() {
         if let Some(token) = RELOAD.lock().unwrap().as_ref() {

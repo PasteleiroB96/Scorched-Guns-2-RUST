@@ -53,6 +53,11 @@ impl Hooks for ScGuns {
         guns::attack_key(host, event)
     }
 
+    // A arma na mao em primeira pessoa: o coice do tiro.
+    fn render_hand(&self, host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) -> Flow {
+        guns::render_hand(host, event)
+    }
+
     // A mira (botao direito segurado com uma arma): fecha o campo de visao.
     fn compute_fov_modifier(&self, host: &dyn ClientHost, event: &mut ComputeFovModifierEvent<'_>) {
         guns::compute_fov_modifier(host, event);
