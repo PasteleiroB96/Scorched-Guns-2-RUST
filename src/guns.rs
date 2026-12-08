@@ -375,10 +375,12 @@ pub fn render_hand(host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) -
         return Flow::Continue;
     };
     let is_aiming = aiming(host).is_some();
+    let left_handed = host.gui_options().main_hand_left;
     let partial = event.render.partial;
     animation::apply(
         gun.id,
         is_aiming,
+        left_handed,
         partial,
         &mut event.render.translation,
         &mut event.render.rotation,

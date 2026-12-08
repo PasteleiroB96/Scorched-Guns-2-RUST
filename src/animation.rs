@@ -1,7 +1,7 @@
 // O motor das animacoes das armas na mao (primeira pessoa): so o essencial para elas acontecerem.
 // Cada animacao e um arquivo JSON em `assets/<namespace>/gun_animations/<tipo>/<arma>.json`, lido na recarga dos
 // recursos (resource packs podem trocar ou acrescentar). Uma arma sem arquivo usa a animacao padrao do tipo.
-// Tipos hoje: `shot` (o coice do tiro) e `aim` (a pose ao mirar). Os hooks que o jogo chama ficam no lib.rs e so
+// Tipos hoje: `shot` (o coice do tiro) e `aim` (onde a arma termina ao mirar). Os hooks que o jogo chama ficam no lib.rs e so
 // repassam para ca. Translacoes em blocos e rotacoes em graus, no espaco da mao: +x direita, +y cima, +z vem para o
 // jogador, e um giro positivo no eixo x levanta o cano.
 
@@ -25,10 +25,12 @@ struct Shot {
     fall: f32,
 }
 
-// A pose da arma com a mira cheia e os ticks que ela leva para chegar (`enter`) e para sair (`exit`).
+// A mira: onde o centro da arma termina com a mira cheia, `position` em blocos medido a partir do centro da tela
+// ([direita, cima, perto de voce]; [0, 0, 0] poe a arma exatamente no centro), a rotacao nesse ponto e os ticks que
+// ela leva para chegar (`enter`) e para sair (`exit`).
 #[derive(Clone, Copy)]
 struct Aim {
-    translation: [f32; 3],
+    position: [f32; 3],
     rotation: [f32; 3],
     enter: f32,
     exit: f32,
@@ -43,7 +45,7 @@ const DEFAULT_SHOT: Shot = Shot {
 };
 
 const DEFAULT_AIM: Aim = Aim {
-    translation: [-0.4, 0.1, 0.0],
+    position: [0.0, -0.2, 0.0],
     rotation: [0.0, 0.0, 0.0],
     enter: 4.0,
     exit: 3.0,
@@ -80,6 +82,12 @@ static TICKS: AtomicU32 = AtomicU32::new(0);
 pub fn tick() {
     TICKS.fetch_add(1, AtomicOrdering::Relaxed);
 }
+
+// Onde o jogo poe o item na mao principal em primeira pessoa, em relacao ao centro da tela: 0,56 bloco para o lado
+// da mao (a direita; a esquerda para quem joga canhoto) e 0,52 para baixo. A mira desfaz isso para a arma terminar
+// onde `position` diz.
+const HAND_SIDE: f32 = 0.56;
+const HAND_DOWN: f32 = 0.52;
 
 // O instante atual em ticks, com a fracao do tick que ja passou.
 fn now(partial: f32) -> f32 {
@@ -142,6 +150,7 @@ fn aim_amount(aim: &Aim, aiming: bool, at: f32) -> f32 {
 pub fn apply(
     gun: &str,
     aiming: bool,
+    left_handed: bool,
     partial: f32,
     translation: &mut [f32; 3],
     rotation: &mut [f32; 3],
@@ -150,8 +159,14 @@ pub fn apply(
     let aim = AIMS.read().unwrap().get(gun).copied().unwrap_or(DEFAULT_AIM);
     let held = aim_amount(&aim, aiming, at);
     if held > 0.0 {
+        let side = if left_handed { HAND_SIDE } else { -HAND_SIDE };
+        let offset = [
+            aim.position[0] + side,
+            aim.position[1] + HAND_DOWN,
+            aim.position[2],
+        ];
         for axis in 0..3 {
-            translation[axis] += aim.translation[axis] * held;
+            translation[axis] += offset[axis] * held;
             rotation[axis] += aim.rotation[axis] * held;
         }
     }
@@ -202,7 +217,7 @@ fn read_shot(json: &Value) -> Shot {
 
 fn read_aim(json: &Value) -> Aim {
     Aim {
-        translation: read_triple(json, "translation", DEFAULT_AIM.translation),
+        position: read_triple(json, "position", DEFAULT_AIM.position),
         rotation: read_triple(json, "rotation", DEFAULT_AIM.rotation),
         enter: read_number(json, "enter", DEFAULT_AIM.enter),
         exit: read_number(json, "exit", DEFAULT_AIM.exit),
