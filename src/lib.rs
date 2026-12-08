@@ -1,6 +1,7 @@
 // Scorched Guns para o Horizon (port do Scorched Guns 2): a Bancada de Armas, o Projeto Antigo e a tela dele.
 // A forma do registro segue o "machine sample" do projeto Horizon.
 
+mod animation;
 mod bench;
 mod blueprint;
 mod blueprint_screen;
@@ -51,6 +52,15 @@ impl Hooks for ScGuns {
         event: &mut InteractionKeyMappingTriggeredEvent,
     ) -> Flow {
         guns::attack_key(host, event)
+    }
+
+    // Le as animacoes das armas (assets/*/gun_animations) a cada recarga dos recursos.
+    fn add_client_reload_listeners(
+        &self,
+        _: &dyn ClientHost,
+        event: &mut AddClientReloadListenersEvent<'_>,
+    ) {
+        animation::register(event);
     }
 
     // A arma na mao em primeira pessoa: o coice do tiro.
