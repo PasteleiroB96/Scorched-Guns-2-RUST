@@ -1,0 +1,13 @@
+{
+  "ammo": "scguns:powder_and_ball",
+  "damage": 12.0,
+  "wear": 1,
+  "rate": 6,
+  "magazine": 1,
+  "reload": 50,
+  "pellets": 1,
+  "spread": 0.0,
+  "speed": 7.0,
+  "life": 40,
+  "falloff": { "start": 35.0, "end": 81.25, "min": 0.75 }
+}

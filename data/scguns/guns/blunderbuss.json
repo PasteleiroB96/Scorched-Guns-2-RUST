@@ -1,0 +1,13 @@
+{
+  "ammo": "scguns:grapeshot",
+  "damage": 17.0,
+  "wear": 1,
+  "rate": 6,
+  "magazine": 1,
+  "reload": 100,
+  "pellets": 25,
+  "spread": 3.5,
+  "speed": 5.0,
+  "life": 35,
+  "falloff": { "start": 7.5, "end": 22.5, "min": 0.3 }
+}
