@@ -1,7 +1,7 @@
 // O motor das animacoes das armas na mao (primeira pessoa): so o essencial para elas acontecerem.
 // Cada animacao e um arquivo JSON em `assets/<namespace>/gun_animations/<tipo>/<arma>.json`, lido na recarga dos
 // recursos (resource packs podem trocar ou acrescentar). Uma arma sem arquivo usa a animacao padrao do tipo.
-// Tipos hoje: `shot` (o coice do tiro) e `aim` (onde a arma termina ao mirar). Os hooks que o jogo chama ficam no lib.rs e so
+// Tipos hoje: `shot` (o coice do tiro e o recuo da camera) e `aim` (onde a arma termina ao mirar e o zoom). Os hooks que o jogo chama ficam no lib.rs e so
 // repassam para ca. Translacoes em blocos e rotacoes em graus, no espaco da mao: +x direita, +y cima, +z vem para o
 // jogador, e um giro positivo no eixo x levanta o cano.
 
@@ -16,23 +16,28 @@ const DIRECTORY: &str = "gun_animations";
 const SHOT: &str = "shot";
 const AIM: &str = "aim";
 
-// Um coice: a pose no pico e os ticks que ele leva para subir ao pico e para voltar.
+// Um coice: a pose no pico e os ticks que ele leva para subir ao pico e para voltar, e o recuo da camera a cada tiro
+// (`camera_up` e o quanto ela sobe e `camera_side` o desvio maximo para o lado, em graus).
 #[derive(Clone, Copy)]
 struct Shot {
     translation: [f32; 3],
     rotation: [f32; 3],
     rise: f32,
     fall: f32,
+    camera_up: f32,
+    camera_side: f32,
 }
 
 // A mira: onde o centro da arma termina com a mira cheia, `position` em blocos medido a partir do centro da tela
 // ([direita, cima, perto de voce]; [0, 0, 0] poe a arma exatamente no centro), a rotacao nesse ponto, os ticks que
 // ela leva para chegar (`enter`) e para sair (`exit`) e quantos blocos o item da outra mao desce enquanto se mira
-// (`offhand_drop`; 0 deixa a outra mao como esta, para as armas que o personagem segura com as duas maos).
+// (`offhand_drop`; 0 deixa a outra mao como esta, para as armas que o personagem segura com as duas maos), e o
+// quanto o campo de visao fecha ao mirar (`zoom`; 1 nao muda nada, menos que isso aproxima a imagem).
 #[derive(Clone, Copy)]
 struct Aim {
     position: [f32; 3],
     offhand_drop: f32,
+    zoom: f32,
     rotation: [f32; 3],
     enter: f32,
     exit: f32,
@@ -44,11 +49,14 @@ const DEFAULT_SHOT: Shot = Shot {
     rotation: [8.0, 0.0, 0.0],
     rise: 1.0,
     fall: 5.0,
+    camera_up: 5.0,
+    camera_side: 0.7,
 };
 
 const DEFAULT_AIM: Aim = Aim {
     position: [0.0, -0.2, 0.0],
     offhand_drop: 0.0,
+    zoom: 0.85,
     rotation: [0.0, 0.0, 0.0],
     enter: 4.0,
     exit: 3.0,
@@ -95,6 +103,38 @@ const HAND_DOWN: f32 = 0.52;
 // O instante atual em ticks, com a fracao do tick que ja passou.
 fn now(partial: f32) -> f32 {
     TICKS.load(AtomicOrdering::Relaxed) as f32 + partial
+}
+
+// A id da primeira arma que as animacoes conhecem e para a qual `matches` diz que sim (a arma e conhecida no cliente
+// pelos arquivos de animacao: `aim/` ou `shot/`).
+pub fn find_gun(matches: impl Fn(&str) -> bool) -> Option<String> {
+    let aims = AIMS.read().unwrap();
+    let shots = SHOTS.read().unwrap();
+    let found = aims
+        .keys()
+        .chain(shots.keys())
+        .find(|id| matches(id.as_str()))
+        .cloned();
+    found
+}
+
+// O quanto o campo de visao fecha ao mirar com a arma.
+pub fn zoom(gun: &str) -> f32 {
+    AIMS.read()
+        .unwrap()
+        .get(gun)
+        .map_or(DEFAULT_AIM.zoom, |aim| aim.zoom)
+}
+
+// O recuo da camera da arma a cada tiro: (quanto sobe, desvio maximo para o lado), em graus.
+pub fn camera_kick(gun: &str) -> (f32, f32) {
+    let shot = SHOTS
+        .read()
+        .unwrap()
+        .get(gun)
+        .copied()
+        .unwrap_or(DEFAULT_SHOT);
+    (shot.camera_up, shot.camera_side)
 }
 
 // Comeca o coice da arma (o tiro saiu). `scale` reduz a pose (mirando, por exemplo).
@@ -226,6 +266,8 @@ fn read_shot(json: &Value) -> Shot {
         rotation: read_triple(json, "rotation", DEFAULT_SHOT.rotation),
         rise: read_number(json, "rise", DEFAULT_SHOT.rise),
         fall: read_number(json, "fall", DEFAULT_SHOT.fall),
+        camera_up: read_number(json, "camera_up", DEFAULT_SHOT.camera_up),
+        camera_side: read_number(json, "camera_side", DEFAULT_SHOT.camera_side),
     }
 }
 
@@ -234,6 +276,7 @@ fn read_aim(json: &Value) -> Aim {
         position: read_triple(json, "position", DEFAULT_AIM.position),
         rotation: read_triple(json, "rotation", DEFAULT_AIM.rotation),
         offhand_drop: read_number(json, "offhand_drop", DEFAULT_AIM.offhand_drop),
+        zoom: read_number(json, "zoom", DEFAULT_AIM.zoom),
         enter: read_number(json, "enter", DEFAULT_AIM.enter),
         exit: read_number(json, "exit", DEFAULT_AIM.exit),
     }

@@ -5,139 +5,114 @@
 // e a tecla de recarga a enche com a do inventario. A flecha quebra blocos frageis no caminho.
 
 use crate::animation;
+use mod_api::serde_json::{self, Value};
 use mod_api::*;
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, RwLock};
 
+// Os dados de uma arma, lidos de `data/<namespace>/guns/<arma>.json` a cada recarga dos dados do mundo (um datapack
+// ou add-on acrescenta ou troca uma arma com um arquivo). O nome do arquivo e a id do item da arma: `musket.json` em
+// `data/scguns/guns/` vale para o item `scguns:musket`. Todo campo e opcional (usa o padrao). O que so o cliente
+// usa fica nos arquivos de animacao (`assets/.../gun_animations`): o zoom, o recuo da camera e as poses.
 struct Gun {
-    id: &'static str,
+    // A id da arma: a do item e a do arquivo.
+    id: String,
     // A municao que o tiro gasta (1 por tiro).
-    ammo: &'static str,
-    // O dano que o jogo original mostra na arma.
+    ammo: String,
+    // O dano total do tiro (dividido entre as pelotas).
     damage: f64,
     // A durabilidade gasta por tiro. O total de cada arma fica no JSON do item (minecraft:max_damage).
     wear: i32,
-    // O ritmo do mod original: o intervalo entre tiros do mesmo carregador (rate), quantos tiros ele leva
-    // (maxAmmo) e o tempo da recarga (reloadTimer), tudo em ticks.
+    // O intervalo entre tiros do mesmo carregador (rate), quantos tiros ele leva (magazine) e o tempo da recarga
+    // (reload), tudo em ticks.
     rate: i32,
     magazine: u8,
     reload: i32,
-    // Quantas flechas saem por tiro (as pelotas) e a dispersao delas, em graus: os valores do mod original. O dano
-    // da arma e o total do tiro, dividido entre as pelotas. As armas de 1 flecha tem 1 pelota e nenhuma dispersao.
+    // Quantas flechas saem por tiro (as pelotas) e a dispersao delas, em graus.
     pellets: u8,
     spread: f64,
-    // A velocidade inicial da bala em blocos por tick e quantos ticks ela dura (speed e life do mod original).
+    // A velocidade inicial da bala em blocos por tick e quantos ticks ela dura.
     speed: f64,
     life: u32,
-    // A queda do dano com a distancia ate onde atirou: ate `falloff_start` blocos o dano e inteiro, dai cai em linha
-    // reta ate `falloff_end` blocos e ali fica com `falloff_min` do dano (o mod original: damageFalloff*, com as distancias 25% maiores; la a queda e em linha reta, aqui e curva).
+    // A queda do dano com a distancia ate onde atirou: ate `falloff_start` blocos o dano e inteiro, dai cai em curva
+    // ate `falloff_end` blocos e ali fica com `falloff_min` do dano.
     falloff_start: f64,
     falloff_end: f64,
     falloff_min: f64,
-    // Quanto o campo de visao fecha ao mirar (1.0 nao muda nada, menos que isso aproxima a imagem).
-    aim_zoom: f32,
-    // O recuo da camera a cada tiro, em graus: quanto ela sobe e o desvio maximo para o lado.
-    recoil_up: f32,
-    recoil_side: f32,
 }
 
-static GUNS: [Gun; 5] = [
+// A municao de uma arma sem o campo `ammo`.
+const DEFAULT_AMMO: &str = "scguns:powder_and_ball";
+
+// As armas lidas dos dados, pela id (`scguns:musket`).
+static GUNS: RwLock<BTreeMap<String, Arc<Gun>>> = RwLock::new(BTreeMap::new());
+
+// Monta uma arma do arquivo; um campo que falta ou nao serve usa o padrao (sem queda de dano, 1 tiro, 1 pelota).
+fn read_gun(id: &str, json: &Value) -> Gun {
+    let number = |key: &str, default: f64| json.get(key).and_then(Value::as_f64).unwrap_or(default);
+    let fall = |key: &str, default: f64| {
+        json.get("falloff")
+            .and_then(|object| object.get(key))
+            .and_then(Value::as_f64)
+            .unwrap_or(default)
+    };
+    let start = fall("start", 1000.0);
     Gun {
-        id: "scguns:musket",
-        ammo: "scguns:powder_and_ball",
-        damage: 12.0,
-        wear: 1,
-        rate: 6,
-        magazine: 1,
-        reload: 50,
-        pellets: 1,
-        spread: 0.0,
-        speed: 7.0,
-        life: 40,
-        falloff_start: 35.0,
-        falloff_end: 81.25,
-        falloff_min: 0.75,
-        aim_zoom: 0.6,
-        recoil_up: 6.75,
-        recoil_side: 0.75,
-    },
-    Gun {
-        id: "scguns:flintlock_pistol",
-        ammo: "scguns:powder_and_ball",
-        damage: 10.0,
-        wear: 1,
-        rate: 6,
-        magazine: 1,
-        reload: 45,
-        pellets: 1,
-        spread: 0.0,
-        speed: 4.0,
-        life: 50,
-        falloff_start: 15.0,
-        falloff_end: 37.5,
-        falloff_min: 0.45,
-        aim_zoom: 0.8,
-        recoil_up: 3.75,
-        recoil_side: 0.6,
-    },
-    Gun {
-        id: "scguns:handcannon",
-        ammo: "scguns:grapeshot",
-        damage: 15.5,
-        wear: 1,
-        rate: 6,
-        magazine: 1,
-        reload: 45,
-        pellets: 18,
-        spread: 6.0,
-        speed: 5.0,
-        life: 28,
-        falloff_start: 5.0,
-        falloff_end: 15.0,
-        falloff_min: 0.2,
-        aim_zoom: 0.9,
-        recoil_up: 8.25,
-        recoil_side: 1.05,
-    },
-    Gun {
-        id: "scguns:blunderbuss",
-        ammo: "scguns:grapeshot",
-        damage: 17.0,
-        wear: 1,
-        rate: 6,
-        magazine: 1,
-        reload: 100,
-        pellets: 25,
-        spread: 3.5,
-        speed: 5.0,
-        life: 35,
-        falloff_start: 7.5,
-        falloff_end: 22.5,
-        falloff_min: 0.3,
-        aim_zoom: 0.9,
-        recoil_up: 9.75,
-        recoil_side: 1.2,
-    },
-    Gun {
-        id: "scguns:doublet",
-        ammo: "scguns:grapeshot",
-        damage: 16.0,
-        wear: 1,
-        rate: 16,
-        magazine: 2,
-        reload: 100,
-        pellets: 18,
-        spread: 6.0,
-        speed: 5.0,
-        life: 35,
-        falloff_start: 7.5,
-        falloff_end: 20.0,
-        falloff_min: 0.2,
-        aim_zoom: 0.9,
-        recoil_up: 9.0,
-        recoil_side: 1.05,
-    },
-];
+        id: id.to_string(),
+        ammo: json
+            .get("ammo")
+            .and_then(Value::as_str)
+            .unwrap_or(DEFAULT_AMMO)
+            .to_string(),
+        damage: number("damage", 10.0),
+        wear: number("wear", 1.0) as i32,
+        rate: number("rate", 6.0) as i32,
+        magazine: number("magazine", 1.0).clamp(1.0, 255.0) as u8,
+        reload: number("reload", 50.0) as i32,
+        pellets: number("pellets", 1.0).clamp(1.0, 255.0) as u8,
+        spread: number("spread", 0.0),
+        speed: number("speed", 5.0).max(0.1),
+        life: number("life", 40.0).max(1.0) as u32,
+        falloff_start: start,
+        falloff_end: fall("end", 2000.0).max(start + 0.01),
+        falloff_min: fall("min", 1.0),
+    }
+}
+
+// O leitor da pasta `data/*/guns`, registrado no lib.rs: le as armas a cada recarga dos dados.
+struct Listener;
+
+impl ServerReloadListener for Listener {
+    fn prepare(
+        &self,
+        context: &ServerReloadContext,
+    ) -> Result<Box<dyn ReloadApply>, ReloadResourceError> {
+        let mut guns = BTreeMap::new();
+        for id in context.list() {
+            // Um arquivo que nao le fica de fora, e o resto segue.
+            let Some(json) = context
+                .read(id)
+                .and_then(|bytes| serde_json::from_slice::<Value>(bytes).ok())
+            else {
+                continue;
+            };
+            let key = format!("{}:{}", id.namespace(), id.path());
+            guns.insert(key.clone(), Arc::new(read_gun(&key, &json)));
+        }
+        Ok(<dyn ReloadApply>::new(move || {
+            *GUNS.write().unwrap() = guns;
+        }))
+    }
+}
+
+pub fn register(event: &mut AddServerReloadListenersEvent<'_>) {
+    if let (Ok(id), Ok(converter)) = (
+        Identifier::parse("scguns:guns"),
+        FileToIdConverter::json("guns"),
+    ) {
+        let _ = event.listeners.add_listener(id, converter, Arc::new(Listener));
+    }
+}
 
 // O dano da flecha do Minecraft e velocidade x dano base, entao o dano base e o dano da arma dividido pela
 // velocidade da arma. A gravidade da flecha fica ligada: a bala cai aos poucos e as armas nao alcancam longe.
@@ -161,7 +136,7 @@ const SWEEP_STEP: f64 = 0.5;
 struct Bullet {
     id: u32,
     dimension: String,
-    gun: &'static Gun,
+    gun: Arc<Gun>,
     // De onde a bala saiu, para a queda do dano com a distancia.
     origin: [f64; 3],
     last: [f64; 3],
@@ -177,7 +152,7 @@ static BULLETS: Mutex<Vec<Bullet>> = Mutex::new(Vec::new());
 // Uma recarga em andamento: ela vale enquanto o jogador segura a mesma arma no mesmo espaco.
 struct Reload {
     player: u128,
-    gun: &'static Gun,
+    gun: Arc<Gun>,
     slot: usize,
     left: i32,
 }
@@ -190,16 +165,16 @@ const RELOAD_KEY: &str = "reload";
 
 // Quantos tiros de cada carregador cada jogador ja deu com cada arma. O servidor so precisa disto para as armas
 // de mais de um tiro (o Duplete): a ultima do carregador espera a recarga inteira.
-static MAGAZINES: Mutex<BTreeMap<(u128, &'static str), u8>> = Mutex::new(BTreeMap::new());
+static MAGAZINES: Mutex<BTreeMap<(u128, String), u8>> = Mutex::new(BTreeMap::new());
 
 // O tempo ate o proximo tiro, em ticks. As armas de 1 tiro precisam recarregar a cada disparo, entao esperam a
 // recarga inteira (o `rate` de 6 ticks do original so vale entre tiros do mesmo carregador).
-fn next_wait(player: u128, gun: &'static Gun) -> i32 {
+fn next_wait(player: u128, gun: &Gun) -> i32 {
     if gun.magazine <= 1 {
         return gun.reload;
     }
     let mut fired = MAGAZINES.lock().unwrap();
-    let count = fired.entry((player, gun.id)).or_insert(0);
+    let count = fired.entry((player, gun.id.clone())).or_insert(0);
     *count += 1;
     if *count >= gun.magazine {
         *count = 0;
@@ -219,7 +194,7 @@ pub fn keep(fire: ToServer<VarInt>) {
     *FIRE.lock().unwrap() = Some(fire);
 }
 
-// A mensagem "recuo", do servidor para o cliente: o numero e (arma x 2 + 1 se estava mirando).
+// A mensagem "recuo", do servidor para o cliente: o numero e 1 se o jogador estava mirando e 0 se nao.
 static RECOIL_MSG: Mutex<Option<ToClient<VarInt>>> = Mutex::new(None);
 
 pub fn keep_recoil(recoil: ToClient<VarInt>) {
@@ -230,27 +205,42 @@ pub fn keep_reload(reload: ToServer<VarInt>) {
     *RELOAD.lock().unwrap() = Some(reload);
 }
 
-fn gun_for(host: &dyn Host, stack: &ItemStack) -> Option<&'static Gun> {
-    GUNS.iter().find(|gun| {
-        Identifier::parse(gun.id)
+// A arma lida dos dados para o item na mao, se for uma delas (no servidor).
+fn gun_for(host: &dyn Host, stack: &ItemStack) -> Option<Arc<Gun>> {
+    GUNS.read()
+        .unwrap()
+        .values()
+        .find(|gun| {
+            Identifier::parse(&gun.id)
+                .ok()
+                .and_then(|id| host.item_key(&id))
+                == Some(stack.item())
+        })
+        .cloned()
+}
+
+// A id da arma de um item (no cliente): uma das armas que as animacoes conhecem.
+fn gun_id(host: &dyn Host, stack: &ItemStack) -> Option<String> {
+    animation::find_gun(|id| {
+        Identifier::parse(id)
             .ok()
-            .and_then(|id| host.item_key(&id))
+            .and_then(|key| host.item_key(&key))
             == Some(stack.item())
     })
 }
 
-// A arma que o jogador segura na mao principal (no cliente), se for uma das nossas.
-fn held_gun(host: &dyn ClientHost) -> Option<&'static Gun> {
+// A id da arma que o jogador segura na mao principal (no cliente), se for uma das conhecidas.
+fn held_gun(host: &dyn ClientHost) -> Option<String> {
     let held = host
         .local_player()
         .and_then(|player| host.living(player.entity()))
         .and_then(|living| living.hand_item(host, Hand::Main))?;
-    gun_for(host, &held)
+    gun_id(host, &held)
 }
 
 // Se o jogador esta mirando: o botao de usar (o direito) segurado, sem tela aberta, com uma de nossas armas na mao
-// principal. Devolve a arma.
-fn aiming(host: &dyn ClientHost) -> Option<&'static Gun> {
+// principal. Devolve a id da arma.
+fn aiming(host: &dyn ClientHost) -> Option<String> {
     if !host.playing() {
         return None;
     }
@@ -264,7 +254,7 @@ fn aiming(host: &dyn ClientHost) -> Option<&'static Gun> {
 // O campo de visao ao mirar: fecha pela quantidade da arma. O jogo ja suaviza a troca (entrar e sair da mira).
 pub fn compute_fov_modifier(host: &dyn ClientHost, event: &mut ComputeFovModifierEvent<'_>) {
     if let Some(gun) = aiming(host) {
-        event.modifier *= gun.aim_zoom;
+        event.modifier *= animation::zoom(&gun);
     }
 }
 
@@ -301,21 +291,32 @@ const RECOIL_RECOVER: f32 = 0.5;
 // Mirando, o recuo fica esta parte do que seria.
 const AIM_RECOIL: f32 = 0.5;
 
-// O servidor avisou que o tiro saiu: soma o recuo da arma ao que ja falta aplicar.
+// O servidor avisou que o tiro saiu (e se o jogador estava mirando). O cliente dá o recuo no proximo tick, com a arma
+// que o jogador segura: assim o recuo e os numeros da arma vem dos arquivos de animacao do proprio cliente.
+static PENDING_SHOT: Mutex<Option<bool>> = Mutex::new(None);
+
 pub fn recoiled(value: i32) -> Result<(), String> {
-    let aiming = value & 1 != 0;
-    let Some(gun) = usize::try_from(value >> 1).ok().and_then(|index| GUNS.get(index)) else {
-        return Ok(());
-    };
-    let scale = if aiming { AIM_RECOIL } else { 1.0 };
-    let side = (random() as f32 * 2.0 - 1.0) * gun.recoil_side * scale;
-    let mut recoil = RECOIL.lock().unwrap();
-    recoil.rise += gun.recoil_up * scale;
-    recoil.recover += gun.recoil_up * scale * RECOIL_RECOVER;
-    recoil.side += side;
-    recoil.hold = RECOIL_HOLD;
-    animation::play_shot(gun.id, scale);
+    *PENDING_SHOT.lock().unwrap() = Some(value & 1 != 0);
     Ok(())
+}
+
+// Soma o recuo da arma ao que ja falta aplicar e comeca o coice dela na mao.
+fn start_recoil(host: &dyn ClientHost) {
+    let Some(aiming) = PENDING_SHOT.lock().unwrap().take() else {
+        return;
+    };
+    let Some(gun) = held_gun(host) else {
+        return;
+    };
+    let (up, side) = animation::camera_kick(&gun);
+    let scale = if aiming { AIM_RECOIL } else { 1.0 };
+    let drift = (random() as f32 * 2.0 - 1.0) * side * scale;
+    let mut recoil = RECOIL.lock().unwrap();
+    recoil.rise += up * scale;
+    recoil.recover += up * scale * RECOIL_RECOVER;
+    recoil.side += drift;
+    recoil.hold = RECOIL_HOLD;
+    animation::play_shot(&gun, scale);
 }
 
 // Um passo do recuo por tick: a camera sobe (RECOIL_CLIMB do que falta a cada tick, e o fim de uma vez), fica levantada
@@ -368,7 +369,7 @@ pub fn render_hand(host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) -
     if matches!(event.render.hand, Hand::Off) {
         // A mao secundaria: se a principal tem uma de nossas armas, o item dela desce enquanto se mira.
         if let Some(gun) = held_gun(host) {
-            animation::offhand(gun.id, &mut event.render.translation);
+            animation::offhand(&gun, &mut event.render.translation);
         }
         return Flow::Continue;
     }
@@ -378,14 +379,14 @@ pub fn render_hand(host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) -
     let Some(stack) = event.render.stack else {
         return Flow::Continue;
     };
-    let Some(gun) = gun_for(host, stack) else {
+    let Some(gun) = gun_id(host, stack) else {
         return Flow::Continue;
     };
     let is_aiming = aiming(host).is_some();
     let left_handed = host.gui_options().main_hand_left;
     let partial = event.render.partial;
     animation::apply(
-        gun.id,
+        &gun,
         is_aiming,
         left_handed,
         partial,
@@ -423,6 +424,7 @@ pub fn attack_key(
 // aberta), e so vira pedido ao servidor com uma de nossas armas na mao.
 pub fn client_tick(host: &mut dyn ClientHost) {
     animation::tick();
+    start_recoil(host);
     apply_recoil(host);
     if host.consume_click(MOD_ID, RELOAD_KEY) && held_gun(host).is_some() {
         if let Some(token) = RELOAD.lock().unwrap().as_ref() {
@@ -437,9 +439,11 @@ pub fn fire(aim: i32, cx: &mut dyn IPayloadContext) -> Result<(), String> {
     let host = cx.server_host().map_err(|_| "sem servidor".to_string())?;
     let aiming = aim != 0;
     let shot = shoot(host, player, aiming);
-    // O tiro saiu: avisa o atirador para o cliente dele dar o recuo da camera (arma e se estava mirando).
-    if let (Some(index), Some(token)) = (shot, RECOIL_MSG.lock().unwrap().as_ref()) {
-        let _ = token.reply(cx, &VarInt(index * 2 + i32::from(aiming)));
+    // O tiro saiu: avisa o atirador para o cliente dele dar o recuo da camera (e se estava mirando).
+    if shot {
+        if let Some(token) = RECOIL_MSG.lock().unwrap().as_ref() {
+            let _ = token.reply(cx, &VarInt(i32::from(aiming)));
+        }
     }
     Ok(())
 }
@@ -472,7 +476,7 @@ fn with_loaded(stack: &ItemStack, count: i32) -> Option<ItemStack> {
 
 // Os montes de municao desta arma no inventario do jogador: (espaco, monte).
 fn ammo_stacks(host: &dyn Host, player: PlayerRef, gun: &Gun) -> Vec<(u32, ItemStack)> {
-    let key = Identifier::parse(gun.ammo)
+    let key = Identifier::parse(&gun.ammo)
         .ok()
         .and_then(|id| host.item_key(&id));
     let (Some(key), Some(slots)) = (key, player.inventory_slots(host)) else {
@@ -492,27 +496,26 @@ fn sound(host: &mut dyn ServerHost, player: PlayerRef, name: &str, volume: f32, 
 }
 
 // O servidor nao confia no cliente: a arma, a direcao, o intervalo e a municao saem do que ele mesmo ve.
-fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> Option<i32> {
+fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> bool {
     let entity = player.entity();
     let Some(living) = host.living(entity) else {
-        return None;
+        return false;
     };
     let Some(held) = living.hand_item(host, Hand::Main) else {
-        return None;
+        return false;
     };
     let Some(gun) = gun_for(host, &held) else {
-        return None;
+        return false;
     };
-    let index = GUNS.iter().position(|each| std::ptr::eq(each, gun))? as i32;
-    if player.has_item_cooldown(host, gun.id) != Some(false) {
-        return None;
+    if player.has_item_cooldown(host, &gun.id) != Some(false) {
+        return false;
     }
     let (Some(eye), Some(look), Some(dimension)) = (
         entity.eye_position(host),
         entity.view_vector(host),
         player.dimension(host),
     ) else {
-        return None;
+        return false;
     };
 
     // Fora do Criativo a arma precisa ter municao carregada (a tecla de recarga enche a arma).
@@ -520,7 +523,7 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> Option<i
     let rounds = loaded(&held);
     if !creative && rounds < 1 {
         sound(host, player, "minecraft:block.dispenser.fail", 0.6, 1.4);
-        return None;
+        return false;
     }
 
     // As flechas: nascem a frente dos olhos, na direcao do olhar (espalhada, se a arma tiver dispersao). O dano
@@ -545,18 +548,18 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> Option<i
         } else {
             look
         };
-        if fire_arrow(host, entity, &dimension, pos, direction, gun, damage) {
+        if fire_arrow(host, entity, &dimension, pos, direction, &gun, damage) {
             fired += 1;
         }
     }
     if fired == 0 {
-        return None;
+        return false;
     }
 
     // So depois do tiro sair e que a municao carregada e gasta, e a arma se desgasta. No Criativo a espera
     // segue o carregador da arma; fora dele, a espera entre os tiros do carregador e o `rate`.
     let wait = if creative {
-        next_wait(player.uuid(), gun)
+        next_wait(player.uuid(), &gun)
     } else {
         if let (Some(new), Some(slot)) = (with_loaded(&held, rounds - 1), player.selected_slot(host)) {
             let _ = player.set_inventory_slot(host, slot as u32, Some(new));
@@ -564,9 +567,9 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> Option<i
         gun.rate
     };
     let _ = living.hurt_and_break(host, EquipmentSlot::MainHand, gun.wear);
-    let _ = player.set_item_cooldown(host, gun.id, wait);
+    let _ = player.set_item_cooldown(host, &gun.id, wait);
     sound(host, player, "minecraft:entity.firework_rocket.blast", 1.0, 1.0);
-    Some(index)
+    true
 }
 
 // Cria uma flecha com o dono, o dano base e a velocidade da arma na direcao dada. O dono e o dano base ficam por
@@ -577,7 +580,7 @@ fn fire_arrow(
     dimension: &str,
     pos: [f64; 3],
     direction: [f64; 3],
-    gun: &'static Gun,
+    gun: &Arc<Gun>,
     damage: f64,
 ) -> bool {
     let Some(id) = host.summon(dimension, "minecraft:arrow", pos, Compound::new()) else {
@@ -603,7 +606,7 @@ fn fire_arrow(
     BULLETS.lock().unwrap().push(Bullet {
         id,
         dimension: dimension.to_string(),
-        gun,
+        gun: gun.clone(),
         origin: pos,
         last: pos,
         age: 0,
@@ -692,7 +695,7 @@ fn start_reload(host: &mut dyn ServerHost, player: PlayerRef) {
     };
     // No Criativo nao ha recarga, e uma arma cheia nao recarrega.
     if player.has_infinite_materials(host) == Some(true)
-        || player.has_item_cooldown(host, gun.id) != Some(false)
+        || player.has_item_cooldown(host, &gun.id) != Some(false)
         || loaded(&held) >= i32::from(gun.magazine)
     {
         return;
@@ -700,17 +703,17 @@ fn start_reload(host: &mut dyn ServerHost, player: PlayerRef) {
     let Some(slot) = player.selected_slot(host) else {
         return;
     };
-    if ammo_stacks(host, player, gun).is_empty() {
+    if ammo_stacks(host, player, &gun).is_empty() {
         sound(host, player, "minecraft:block.dispenser.fail", 0.6, 1.4);
         return;
     }
     RELOADS.lock().unwrap().push(Reload {
         player: player.uuid(),
-        gun,
+        gun: gun.clone(),
         slot,
         left: gun.reload,
     });
-    let _ = player.set_item_cooldown(host, gun.id, gun.reload);
+    let _ = player.set_item_cooldown(host, &gun.id, gun.reload);
     sound(host, player, "minecraft:item.crossbow.loading_start", 0.8, 1.0);
 }
 
@@ -736,19 +739,19 @@ fn reload_step(host: &mut dyn ServerHost, reload: &mut Reload) -> bool {
         .and_then(|held| gun_for(host, &held))
         .is_some_and(|gun| gun.id == reload.gun.id);
     if !same_gun || player.selected_slot(host) != Some(reload.slot) {
-        let _ = player.remove_item_cooldown(host, reload.gun.id);
+        let _ = player.remove_item_cooldown(host, &reload.gun.id);
         return false;
     }
     reload.left -= 1;
     if reload.left > 0 {
         return true;
     }
-    finish_reload(host, player, reload.gun, reload.slot);
+    finish_reload(host, player, &reload.gun, reload.slot);
     false
 }
 
 // A recarga terminou: passa a municao do inventario para a arma, ate encher o carregador.
-fn finish_reload(host: &mut dyn ServerHost, player: PlayerRef, gun: &'static Gun, slot: usize) {
+fn finish_reload(host: &mut dyn ServerHost, player: PlayerRef, gun: &Gun, slot: usize) {
     let Some(held) = host
         .living(player.entity())
         .and_then(|living| living.hand_item(host, Hand::Main))
@@ -898,7 +901,7 @@ pub fn impact(host: &mut dyn ServerHost, event: &mut ProjectileImpactEvent<'_>) 
         };
         let already = bullet.spent;
         bullet.spent = true;
-        (bullet.gun, bullet.origin, bullet.damage, already)
+        (bullet.gun.clone(), bullet.origin, bullet.damage, already)
     };
     if already {
         // O impacto repetido de uma bala que ja feriu: nao fere de novo.
@@ -923,7 +926,7 @@ pub fn impact(host: &mut dyn ServerHost, event: &mut ProjectileImpactEvent<'_>) 
     let _ = victim.hurt(
         host,
         "minecraft:arrow",
-        damage * falloff(gun, reach) as f32,
+        damage * falloff(&gun, reach) as f32,
         owner.or(arrow),
         owner,
     );

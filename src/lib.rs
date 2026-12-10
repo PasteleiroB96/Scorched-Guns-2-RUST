@@ -54,6 +54,15 @@ impl Hooks for ScGuns {
         guns::attack_key(host, event)
     }
 
+    // Le os dados das armas (data/*/guns) a cada recarga dos dados do mundo.
+    fn add_server_reload_listeners(
+        &self,
+        _: &dyn Host,
+        event: &mut AddServerReloadListenersEvent<'_>,
+    ) {
+        guns::register(event);
+    }
+
     // Le as animacoes das armas (assets/*/gun_animations) a cada recarga dos recursos.
     fn add_client_reload_listeners(
         &self,
