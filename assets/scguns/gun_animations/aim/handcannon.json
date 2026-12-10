@@ -3,5 +3,6 @@
   "rotation": [-0.3, 0.06, 0.02],
   "enter": 4.0,
   "exit": 3.0,
-  "offhand_drop": 0.7
+  "offhand_drop": 0.7,
+  "zoom": 0.9
 }
