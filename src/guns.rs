@@ -365,6 +365,13 @@ fn apply_recoil(host: &mut dyn ClientHost) {
 // A arma na mao principal, em primeira pessoa, a cada quadro: se e uma de nossas armas, o motor das animacoes
 // soma a pose da mira e o coice a pose da mao.
 pub fn render_hand(host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) -> Flow {
+    if matches!(event.render.hand, Hand::Off) {
+        // A mao secundaria: se a principal tem uma de nossas armas, o item dela desce enquanto se mira.
+        if let Some(gun) = held_gun(host) {
+            animation::offhand(gun.id, &mut event.render.translation);
+        }
+        return Flow::Continue;
+    }
     if !matches!(event.render.hand, Hand::Main) {
         return Flow::Continue;
     }

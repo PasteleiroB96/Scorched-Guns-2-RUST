@@ -26,11 +26,13 @@ struct Shot {
 }
 
 // A mira: onde o centro da arma termina com a mira cheia, `position` em blocos medido a partir do centro da tela
-// ([direita, cima, perto de voce]; [0, 0, 0] poe a arma exatamente no centro), a rotacao nesse ponto e os ticks que
-// ela leva para chegar (`enter`) e para sair (`exit`).
+// ([direita, cima, perto de voce]; [0, 0, 0] poe a arma exatamente no centro), a rotacao nesse ponto, os ticks que
+// ela leva para chegar (`enter`) e para sair (`exit`) e quantos blocos o item da outra mao desce enquanto se mira
+// (`offhand_drop`; 0 deixa a outra mao como esta, para as armas que o personagem segura com as duas maos).
 #[derive(Clone, Copy)]
 struct Aim {
     position: [f32; 3],
+    offhand_drop: f32,
     rotation: [f32; 3],
     enter: f32,
     exit: f32,
@@ -46,6 +48,7 @@ const DEFAULT_SHOT: Shot = Shot {
 
 const DEFAULT_AIM: Aim = Aim {
     position: [0.0, -0.2, 0.0],
+    offhand_drop: 0.0,
     rotation: [0.0, 0.0, 0.0],
     enter: 4.0,
     exit: 3.0,
@@ -146,6 +149,17 @@ fn aim_amount(aim: &Aim, aiming: bool, at: f32) -> f32 {
     state.amount * state.amount * (3.0 - 2.0 * state.amount)
 }
 
+// O item da outra mao desce da tela enquanto se mira e sobe ao sair da mira, junto com a arma (o mesmo progresso).
+// Chamado a cada quadro para a mao secundaria quando a mao principal tem a arma.
+pub fn offhand(gun: &str, translation: &mut [f32; 3]) {
+    let aim = AIMS.read().unwrap().get(gun).copied().unwrap_or(DEFAULT_AIM);
+    if aim.offhand_drop <= 0.0 {
+        return;
+    }
+    let amount = AIM_STATE.lock().unwrap().amount;
+    translation[1] -= aim.offhand_drop * amount * amount * (3.0 - 2.0 * amount);
+}
+
 // Soma a mira e o coice a pose da mao neste quadro. `partial` e a fracao do tick ja passada.
 pub fn apply(
     gun: &str,
@@ -219,6 +233,7 @@ fn read_aim(json: &Value) -> Aim {
     Aim {
         position: read_triple(json, "position", DEFAULT_AIM.position),
         rotation: read_triple(json, "rotation", DEFAULT_AIM.rotation),
+        offhand_drop: read_number(json, "offhand_drop", DEFAULT_AIM.offhand_drop),
         enter: read_number(json, "enter", DEFAULT_AIM.enter),
         exit: read_number(json, "exit", DEFAULT_AIM.exit),
     }
