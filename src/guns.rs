@@ -8,6 +8,7 @@ use crate::animation;
 use mod_api::serde_json::{self, Value};
 use mod_api::*;
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex, RwLock};
 
 // Os dados de uma arma, lidos de `data/<namespace>/guns/<arma>.json` a cada recarga dos dados do mundo (um datapack
@@ -238,10 +239,23 @@ fn held_gun(host: &dyn ClientHost) -> Option<String> {
     gun_id(host, &held)
 }
 
-// Se o jogador esta mirando: o botao de usar (o direito) segurado, sem tela aberta, com uma de nossas armas na mao
-// principal. Devolve a id da arma.
+// Os ticks seguidos em que o botao de usar (o direito) esta segurado com uma de nossas armas na mao principal.
+static USE_HELD: AtomicU32 = AtomicU32::new(0);
+
+// Se houve um clique no botao de usar com a arma na mao desde o ultimo tick (o clique foi cancelado no gancho).
+static USE_PRESSED: AtomicBool = AtomicBool::new(false);
+
+// Os ticks que faltam em que um clique refeito passa pelo gancho sem ser cancelado.
+static USE_REPLAY: AtomicU32 = AtomicU32::new(0);
+
+// Quantos ticks o botao precisa ficar segurado para virar mira: um clique mais curto que isso e so um clique e funciona
+// como sempre (abrir porta, por bloco, usar o item da outra mao).
+const AIM_DELAY: u32 = 3;
+
+// Se o jogador esta mirando: o botao de usar (o direito) segurado por AIM_DELAY ticks, sem tela aberta, com uma de
+// nossas armas na mao principal. Devolve a id da arma.
 fn aiming(host: &dyn ClientHost) -> Option<String> {
-    if !host.playing() {
+    if !host.playing() || USE_HELD.load(AtomicOrdering::Relaxed) < AIM_DELAY {
         return None;
     }
     let down = matches!(host.mapping("key.use"), Ok(Some(mapping)) if mapping.down);
@@ -249,6 +263,29 @@ fn aiming(host: &dyn ClientHost) -> Option<String> {
         return None;
     }
     held_gun(host)
+}
+
+// A cada tick: conta ha quanto tempo o botao direito esta segurado com a arma. O gancho cancela todo uso do botao com
+// a arma na mao (mirar nao usa nada), entao um clique rapido, solto antes de virar mira, e refeito aqui para
+// funcionar normalmente.
+fn track_use(host: &mut dyn ClientHost) {
+    let replay = USE_REPLAY.load(AtomicOrdering::Relaxed);
+    if replay > 0 {
+        USE_REPLAY.store(replay - 1, AtomicOrdering::Relaxed);
+    }
+    let using = host.playing()
+        && matches!(host.mapping("key.use"), Ok(Some(mapping)) if mapping.down)
+        && held_gun(host).is_some();
+    if using {
+        USE_HELD.fetch_add(1, AtomicOrdering::Relaxed);
+        return;
+    }
+    let held = USE_HELD.swap(0, AtomicOrdering::Relaxed);
+    let pressed = USE_PRESSED.swap(false, AtomicOrdering::Relaxed);
+    if (held > 0 || pressed) && held < AIM_DELAY && held_gun(host).is_some() {
+        USE_REPLAY.store(3, AtomicOrdering::Relaxed);
+        let _ = host.click_mapping("key.use");
+    }
 }
 
 // O campo de visao ao mirar: fecha pela quantidade da arma. O jogo ja suaviza a troca (entrar e sair da mira).
@@ -363,6 +400,25 @@ fn apply_recoil(host: &mut dyn ClientHost) {
     let _ = host.set_local_rotation(camera.yaw + yaw_by, camera.pitch + pitch_by);
 }
 
+// O balanco da visao ao andar, em blocos (para a direita, para cima). O jogo o multiplica na projecao, e a translacao
+// dele fica na ultima coluna da matriz (dividida pela escala de cada eixo). Sem balanco a coluna e zero.
+fn view_bob(host: &dyn ClientHost) -> [f32; 2] {
+    let Some(camera) = host.camera() else {
+        return [0.0, 0.0];
+    };
+    let (px, py) = (camera.projection[0], camera.projection[5]);
+    if px.abs() < 1e-4 || py.abs() < 1e-4 {
+        return [0.0, 0.0];
+    }
+    [
+        (camera.projection[12] / px).clamp(-BOB_LIMIT, BOB_LIMIT),
+        (camera.projection[13] / py).clamp(-BOB_LIMIT, BOB_LIMIT),
+    ]
+}
+
+// O balanco que se aceita ler (em blocos): um valor maior que isso nao e balanco de andar.
+const BOB_LIMIT: f32 = 0.25;
+
 // A arma na mao principal, em primeira pessoa, a cada quadro: se e uma de nossas armas, o motor das animacoes
 // soma a pose da mira e o coice a pose da mao.
 pub fn render_hand(host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) -> Flow {
@@ -389,6 +445,7 @@ pub fn render_hand(host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) -
         &gun,
         is_aiming,
         left_handed,
+        view_bob(host),
         partial,
         &mut event.render.translation,
         &mut event.render.rotation,
@@ -402,6 +459,18 @@ pub fn attack_key(
     host: &mut dyn ClientHost,
     event: &mut InteractionKeyMappingTriggeredEvent,
 ) -> Flow {
+    if event.key == InteractionKey::Use {
+        // Com uma arma na mao principal o botao direito mira (segurado) e nao usa nada: sem isto a mira repetia o uso a
+        // cada 4 ticks (por tocha, abrir porta...). Um clique rapido e refeito no client_tick e passa aqui.
+        if held_gun(host).is_none() || USE_REPLAY.load(AtomicOrdering::Relaxed) > 0 {
+            return Flow::Continue;
+        }
+        if event.attempt == InteractionAttempt::Press {
+            USE_PRESSED.store(true, AtomicOrdering::Relaxed);
+        }
+        event.swing_hand = false;
+        return Flow::Cancel;
+    }
     if event.key != InteractionKey::Attack || event.hand != Hand::Main {
         return Flow::Continue;
     }
@@ -424,6 +493,7 @@ pub fn attack_key(
 // aberta), e so vira pedido ao servidor com uma de nossas armas na mao.
 pub fn client_tick(host: &mut dyn ClientHost) {
     animation::tick();
+    track_use(host);
     start_recoil(host);
     apply_recoil(host);
     if host.consume_click(MOD_ID, RELOAD_KEY) && held_gun(host).is_some() {

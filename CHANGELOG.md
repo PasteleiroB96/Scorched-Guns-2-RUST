@@ -1,0 +1,90 @@
+# Changelog
+
+## 0.8.10
+
+- The right mouse button no longer uses anything while a gun is in the main hand (every use attempt, press and repeat, is cancelled): aiming used to repeat the use every 4 ticks, placing the off-hand torch and opening doors. Aiming now needs the button held for 3 ticks. A quick click, released before that, is replayed with `click_mapping` so it works as a normal click (open a door, place a block, use the off-hand item).
+- While aiming, the walking view bob is cancelled by 75% on the gun in the hand. The bob translation is read from the camera projection (the game multiplies the bob into it) and its opposite, scaled by the aim progress, is added to the hand pose. If the projection carries no bob, nothing changes.
+
+## 0.8.9
+
+- Gun stats moved out of the code into JSON, so add-ons and datapacks can add or change guns. Server data is read from `data/<namespace>/guns/<gun>.json` on every data reload (`/reload`), through a new server reload listener: `ammo`, `damage`, `wear`, `rate`, `magazine`, `reload`, `pellets`, `spread`, `speed`, `life` and `falloff` (`start`, `end`, `min`), all optional with defaults. The file name is the item id (`scguns:musket`). The five guns ship their files with the same values the table had.
+- What only the client uses moved to the animation files: `zoom` into `aim/<gun>.json`, and the camera recoil (`camera_up`, `camera_side`) into `shot/<gun>.json`. The client now knows a gun by having one of those files. The server only tells the shooter's client that a shot fired (and whether it was aiming); the client takes the recoil from the gun it is holding. The recoil message no longer carries a gun number.
+- Internally, guns are shared (`Arc`) instead of static, and a gun id is a string.
+
+## 0.8.8
+
+- The off-hand item now goes down while aiming and comes back up when the aim is released, with the same progress as the gun sliding to the center (so it looks like the usual hand-swap animation). It is set per gun in `aim/<gun>.json` with the new key `offhand_drop` (blocks; 0 or missing leaves the off hand alone): `0.7` for the flintlock pistol and the hand cannon, which the character holds with one hand. It only applies while the main hand holds one of our guns. The aim poses of the blunderbuss and the flintlock pistol are also updated to the values matched against the original (the other three guns were updated in 0.8.7).
+
+## 0.8.7
+
+- Aim poses matched to the original mod for three guns, by fitting the model silhouette to screenshots of the original: hand cannon `position [0.0025, -0.156, 0.2615]` `rotation [-0.3, 0.06, 0.02]`, doublet `position [-0.00235, -0.199, 0.3546]` `rotation [0.3, 0.01, 0.28]`, musket `position [0.0131, -0.1607, 0.1403]` `rotation [0, 0, 0]`. The blunderbuss and the flintlock pistol keep their previous values until they are matched too.
+
+## 0.8.6
+
+- The aim now ends where the file says, measured from the center of the screen. `aim/<gun>.json` uses `position` (`[right, up, toward you]` in blocks, `[0, 0, 0]` is the exact center) instead of `translation`; the engine adds the game's own hand offset (0.56 to the side of the hand and 0.52 down, with the side mirrored for left-handed players, read from the `main_hand_left` option) so the gun lands on the screen center for any resolution, field of view or main hand. The five guns ship a `y` that puts the top of the gun at the crosshair (musket -0.17, flintlock pistol -0.25, hand cannon -0.16, blunderbuss -0.28, doublet -0.28).
+
+## 0.8.5
+
+- Aim animation: holding the right mouse button now slides the gun from the hand toward the center of the screen (and back when released), drawn every frame with eased start and end. New folder `assets/<namespace>/gun_animations/aim/<gun>.json` with `translation` (blocks), `rotation` (degrees), `enter` and `exit` (ticks), read by the same engine and listener as the shot kick; a gun without a file uses a default aim pose. The aim pose adds to the shot kick. The field-of-view zoom of each gun is unchanged.
+- Fixed the build: `guns.rs` called the `animation` module without importing it (`use crate::animation;`), so the compiler could not find it from inside the `guns` module.
+
+## 0.8.4
+
+- The animation folder and the keys of the animation files are now in English, to make add-ons and datapacks easier: the shot kick files moved from `gun_animations/tiro/` to `gun_animations/shot/`, and the keys `translacao`, `rotacao`, `subida` and `descida` became `translation`, `rotation`, `rise` and `fall`. The values are unchanged. The old `tiro` folder is no longer read and must be deleted.
+
+## 0.8.3
+
+- New animation engine in `src/animation.rs`: the first-person shot kick is now read from JSON files in `assets/<namespace>/gun_animations/tiro/<gun>.json` (keys `translacao` in blocks, `rotacao` in degrees, `subida` and `descida` in ticks), loaded through a client reload listener (resource packs can override them or add a gun's file; F3+T reloads). A gun without a file uses a default kick. The five guns ship files with the same values the code had. The hooks stay in `lib.rs` and forward to the engine; `guns.rs` only decides when a shot plays.
+
+## 0.8.2
+
+- Firing no longer plays the game's default arm swing. Cancelling the attack key does not stop the swing by itself, so the gun was lifted by the vanilla swing on every shot and it hid the new shot kick. The key event now has `swing_hand` turned off. As a result other players no longer see the arm swing when someone fires.
+
+## 0.8.1
+
+- Shot kick animation in the first person: when a shot fires, the gun in the main hand is pushed back and tilts its muzzle up, then returns smoothly, drawn every frame (not every tick) with the new `render_hand` hook. The kick follows the camera recoil of each gun (0.018 blocks and 1.4 degrees per degree of recoil) and is halved while aiming. Other players do not see it yet.
+
+## 0.7.5
+
+- The camera recoil climb is 50% faster: each tick it covers 75% of what is left to climb, instead of 50%, and the sideways drift moves at the same rate. The hold time and the way back are unchanged.
+
+## 0.7.4
+
+- Camera recoil timing: the climb now finishes in one step once less than 0.25 degrees are left, the camera stays raised for a short fixed time (2 ticks, restarted by every new shot, so bursts keep climbing) and then comes down, also finishing in one step at the end. Before, the slow tail of the climb made the camera seem to hover up for about half a second. The strength of the recoil is unchanged.
+
+## 0.7.3
+
+- Camera recoil is 50% stronger for every gun, both the climb and the sideways drift (flintlock pistol 3.75 degrees, musket 6.75, hand cannon 8.25, doublet 9, blunderbuss 9.75). Aiming still halves it and half of the climb still returns on its own.
+
+## 0.7.2
+
+- Camera recoil: each shot that actually fires makes the camera climb (flintlock pistol 2.5 degrees, musket 4.5, hand cannon 5.5, doublet 6, blunderbuss 6.5) with a small random sideways drift, then half of the climb returns on its own, so bursts make the aim creep upward. Aiming halves it. The server tells the shooter's client when a shot fired (new `scguns:recoil` message), so an empty gun or a gun on cooldown gives no recoil. The current view angles are read from the client camera (`ClientHost::camera`). The model kick of the gun in the hand is left for the animations.
+
+## 0.7.1
+
+- Aiming: holding the right mouse button with a gun in the main hand narrows the field of view (musket 0.6, flintlock pistol 0.8, scatter guns 0.9 of the normal field; the game eases the change), and the shot fired while aiming has half the pellet spread. The fire message now carries whether the player was aiming.
+
+## 0.6.5
+
+- Tightened the pellet spread of the scatter guns by about 40%: hand cannon 10 to 6 degrees, blunderbuss 5.75 to 3.5, doublet 10 to 6. The musket and flintlock pistol keep no spread. Damage, speed and falloff are unchanged.
+
+## 0.6.4
+
+- Fixed targets being pushed in several directions by multi-pellet guns. The game knocks a target back the way the projectile of the hit was travelling, and each pellet flies at a slightly different angle. The hit now comes from the shooter as the direct cause (like a melee hit), so every pellet pushes the target the same way, away from the shooter. If there is no shooter, the arrow is used as before.
+
+## 0.6.3
+
+- The damage falloff between the start and end distances is now a curve instead of a straight line: the loss grows with the square of the distance, so damage drops slowly at first and faster near the end, like the bullet's own drop. Start distance, end distance and minimum multiplier are unchanged.
+
+## 0.6.2
+
+- Damage falloff distances (start and end) are now 25% longer than in the original mod for all five guns, so a target no longer has to be almost touching the muzzle to take full damage (hand cannon: full damage up to 5 blocks instead of 4). The minimum damage multipliers are unchanged.
+
+## 0.6.1
+
+- Each gun now has its own bullet speed (musket 7, flintlock pistol 4, others 5 blocks per tick) and its own lifetime (musket 40, pistol 50, hand cannon 28, blunderbuss and doublet 35 ticks), taken from the original mod. Gravity stays on on purpose: bullets drop over distance and the guns do not reach far.
+- Damage now falls off with the distance from where the shot was fired, like the original (`damageFalloffStart`, `damageFalloffEnd` and `damageFalloffMinMultiplier`), in a straight line between the start and the end distance.
+- Single-bullet guns (musket and flintlock pistol) now deal their damage through the same hit handler as the pellets, so they also get the falloff.
+- Bullets that stop or reach the end of their life are removed, so single bullets no longer stay stuck in blocks for a minute.
+- Removed the fixed speed of 3 and the fixed 200-tick limit.
+- Added this changelog.

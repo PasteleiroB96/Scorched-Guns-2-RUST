@@ -100,6 +100,9 @@ pub fn tick() {
 const HAND_SIDE: f32 = 0.56;
 const HAND_DOWN: f32 = 0.52;
 
+// Que parte do balanco do andar a mira desfaz (0,75 = a arma balanca 75% menos na tela).
+const BOB_CANCEL: f32 = 0.75;
+
 // O instante atual em ticks, com a fracao do tick que ja passou.
 fn now(partial: f32) -> f32 {
     TICKS.load(AtomicOrdering::Relaxed) as f32 + partial
@@ -205,6 +208,7 @@ pub fn apply(
     gun: &str,
     aiming: bool,
     left_handed: bool,
+    bob: [f32; 2],
     partial: f32,
     translation: &mut [f32; 3],
     rotation: &mut [f32; 3],
@@ -223,6 +227,9 @@ pub fn apply(
             translation[axis] += offset[axis] * held;
             rotation[axis] += aim.rotation[axis] * held;
         }
+        // O balanco do andar sacode a arma centrada na tela: desfaz uma parte dele enquanto se mira.
+        translation[0] -= BOB_CANCEL * bob[0] * held;
+        translation[1] -= BOB_CANCEL * bob[1] * held;
     }
     let Some(playing) = *PLAYING.lock().unwrap() else {
         return;
