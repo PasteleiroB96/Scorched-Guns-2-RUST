@@ -2,7 +2,7 @@
 
 Port do **Scorched Guns 2** (Ribs498 e equipe) para o **Horizon** (Minecraft Rust Edition, Minecraft 26.3).
 
-**Versão 0.8.8 — nível Antigo, com disparo, recarga e física dos tiros.**
+**Versão 0.8.9 — nível Antigo, com disparo, recarga e física dos tiros.**
 
 ## O que já funciona
 
@@ -55,3 +55,30 @@ Sons CC0. Texturas e modelos pertencem aos autores originais.
 ## Histórico de versões
 
 O que mudou em cada versão está no [CHANGELOG.md](CHANGELOG.md).
+
+## Dados das armas (para add-ons e datapacks)
+
+Os números de cada arma não estão mais no código: ficam em arquivos JSON. Uma arma nova é um item mais dois grupos de arquivos com o **mesmo nome do item** (`musket.json` vale para o item `scguns:musket`).
+
+**Servidor** — `data/<namespace>/guns/<arma>.json`, lido a cada `/reload` (um datapack pode trocar ou acrescentar). Todo campo é opcional:
+
+```json
+{
+  "ammo": "scguns:powder_and_ball",
+  "damage": 12.0,
+  "wear": 1,
+  "rate": 6,
+  "magazine": 1,
+  "reload": 50,
+  "pellets": 1,
+  "spread": 0.0,
+  "speed": 7.0,
+  "life": 40,
+  "falloff": { "start": 35.0, "end": 81.25, "min": 0.75 }
+}
+```
+`ammo` é o item de munição; `damage` o dano total do tiro (dividido entre as pelotas); `wear` a durabilidade gasta por tiro; `rate` o intervalo entre tiros do mesmo carregador, `magazine` quantos tiros ele leva e `reload` o tempo da recarga (tudo em ticks); `pellets` quantas flechas saem e `spread` o cone delas em graus; `speed` a velocidade da bala (blocos por tick) e `life` quanto ela dura (ticks); `falloff` é a queda do dano com a distância (inteiro até `start` blocos, cai em curva até `end`, onde fica com `min` do dano; sem ele não há queda).
+
+**Cliente** — `assets/<namespace>/gun_animations/` (resource packs podem trocar). A arma só é reconhecida no cliente se tiver `aim/<arma>.json` ou `shot/<arma>.json`:
+- `aim/<arma>.json`: `position`, `rotation`, `enter`, `exit`, `offhand_drop` e `zoom` (quanto o campo de visão fecha ao mirar; 1 não muda nada).
+- `shot/<arma>.json`: `translation`, `rotation`, `rise`, `fall` (o coice da arma na mão) e `camera_up` e `camera_side` (o recuo da câmera, em graus).
