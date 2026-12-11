@@ -1,7 +1,8 @@
 // O motor das animacoes das armas na mao (primeira pessoa): so o essencial para elas acontecerem.
 // Cada animacao e um arquivo JSON em `assets/<namespace>/gun_animations/<tipo>/<arma>.json`, lido na recarga dos
 // recursos (resource packs podem trocar ou acrescentar). Uma arma sem arquivo usa a animacao padrao do tipo.
-// Tipos hoje: `shot` (o coice do tiro e o recuo da camera) e `aim` (onde a arma termina ao mirar e o zoom). Os hooks que o jogo chama ficam no lib.rs e so
+// Tipos hoje: `shot` (o coice do tiro e o recuo da camera), `aim` (onde a arma termina ao mirar e o zoom) e `model`
+// (o modelo da arma para desenhar a mao com caixas, so para as armas que ja tem). Os hooks que o jogo chama ficam no lib.rs e so
 // repassam para ca. Translacoes em blocos e rotacoes em graus, no espaco da mao: +x direita, +y cima, +z vem para o
 // jogador, e um giro positivo no eixo x levanta o cano.
 
@@ -15,6 +16,7 @@ use std::sync::{Arc, Mutex, RwLock};
 const DIRECTORY: &str = "gun_animations";
 const SHOT: &str = "shot";
 const AIM: &str = "aim";
+const MODEL: &str = "model";
 
 // Um coice: a pose no pico e os ticks que ele leva para subir ao pico e para voltar, e o recuo da camera a cada tiro
 // (`camera_up` e o quanto ela sobe e `camera_side` o desvio maximo para o lado, em graus).
@@ -62,9 +64,36 @@ const DEFAULT_AIM: Aim = Aim {
     exit: 3.0,
 };
 
+// O modelo de uma arma para desenhar a mao com caixas (um por elemento do JSON de modelo de item): cada caixa com a
+// sua rotacao e as suas faces (o UV, se tem), mais a escala que o jogo da ao item na mao e o sprite da textura.
+#[derive(Clone)]
+struct Cube {
+    from: [f32; 3],
+    to: [f32; 3],
+    turn: Option<CubeTurn>,
+    // As seis faces na ordem de `native_draw_cube` (baixo, cima, norte, sul, oeste, leste): `None` sem a face,
+    // `Some(None)` com o UV da propria caixa e `Some(Some(uv))` com o UV do arquivo (0 a 16 por lado).
+    faces: [Option<Option<[f32; 4]>>; 6],
+}
+
+#[derive(Clone, Copy)]
+struct CubeTurn {
+    axis: [f32; 3],
+    angle: f32,
+    origin: [f32; 3],
+}
+
+#[derive(Clone)]
+struct Model {
+    cubes: Vec<Cube>,
+    scale: f32,
+    sprite: String,
+}
+
 // As animacoes lidas, pela id da arma (`scguns:musket`).
 static SHOTS: RwLock<BTreeMap<String, Shot>> = RwLock::new(BTreeMap::new());
 static AIMS: RwLock<BTreeMap<String, Aim>> = RwLock::new(BTreeMap::new());
+static MODELS: RwLock<BTreeMap<String, Model>> = RwLock::new(BTreeMap::new());
 
 // O coice que esta tocando: qual, quando comecou (em ticks do cliente) e a escala da pose.
 #[derive(Clone, Copy)]
@@ -289,6 +318,127 @@ fn read_aim(json: &Value) -> Aim {
     }
 }
 
+// Le o modelo de item de uma arma: os elementos (caixas), a escala na mao direita em primeira pessoa e a textura.
+fn read_model(json: &Value) -> Option<Model> {
+    let scale = json
+        .get("display")
+        .and_then(|display| display.get("firstperson_righthand"))
+        .and_then(|hand| hand.get("scale"))
+        .and_then(Value::as_array)
+        .and_then(|scale| scale.first())
+        .and_then(Value::as_f64)
+        .unwrap_or(1.0) as f32;
+    let textures = json.get("textures")?.as_object()?;
+    let sprite = textures
+        .get("0")
+        .or_else(|| textures.values().next())?
+        .as_str()?
+        .to_string();
+    let mut cubes = Vec::new();
+    for element in json.get("elements")?.as_array()? {
+        let turn = element.get("rotation").and_then(|turn| {
+            let axis = match turn.get("axis")?.as_str()? {
+                "x" => [1.0, 0.0, 0.0],
+                "y" => [0.0, 1.0, 0.0],
+                "z" => [0.0, 0.0, 1.0],
+                _ => return None,
+            };
+            Some(CubeTurn {
+                axis,
+                angle: turn.get("angle")?.as_f64()? as f32,
+                origin: read_triple(turn, "origin", [8.0, 8.0, 8.0]),
+            })
+        });
+        let mut faces: [Option<Option<[f32; 4]>>; 6] = [None; 6];
+        for (slot, key) in ["down", "up", "north", "south", "west", "east"]
+            .iter()
+            .enumerate()
+        {
+            let Some(face) = element.get("faces").and_then(|faces| faces.get(*key)) else {
+                continue;
+            };
+            let uv = face
+                .get("uv")
+                .and_then(Value::as_array)
+                .filter(|uv| uv.len() == 4)
+                .and_then(|uv| {
+                    Some([
+                        uv[0].as_f64()? as f32,
+                        uv[1].as_f64()? as f32,
+                        uv[2].as_f64()? as f32,
+                        uv[3].as_f64()? as f32,
+                    ])
+                });
+            faces[slot] = Some(uv);
+        }
+        cubes.push(Cube {
+            from: read_triple(element, "from", [0.0; 3]),
+            to: read_triple(element, "to", [0.0; 3]),
+            turn,
+            faces,
+        });
+    }
+    Some(Model {
+        cubes,
+        scale,
+        sprite,
+    })
+}
+
+// Se a arma tem um modelo para desenhar a mao com caixas (um arquivo em `model/`).
+pub fn has_model(gun: &str) -> bool {
+    MODELS.read().unwrap().contains_key(gun)
+}
+
+// Desenha a arma em primeira pessoa com caixas, no lugar do desenho do jogo. `translation` e `rotation` sao a pose da
+// mira e do coice (de `apply`), `side` e 1 para a mao principal direita e -1 para a esquerda e `equip` e o quanto o
+// item esta descendo na troca. A pilha de pose de `draw` comeca no espaco da mao, sem a pose do jogo nem o lugar dele
+// para o item, entao refazemos aqui o que o jogo faz: a pose, o lugar da mao (0,56 de lado, 0,52 para baixo, 0,72 a
+// frente), a escala da exibicao e o centro do modelo. Devolve se alguma caixa foi desenhada.
+pub fn draw_model(
+    draw: &mut dyn BlockEntityDrawContext,
+    gun: &str,
+    translation: [f32; 3],
+    rotation: [f32; 3],
+    side: f32,
+    equip: f32,
+) -> bool {
+    let models = MODELS.read().unwrap();
+    let Some(model) = models.get(gun) else {
+        return false;
+    };
+    draw.push();
+    draw.translate(translation);
+    draw.rotate_about([1.0, 0.0, 0.0], rotation[0], [0.0, 0.0, 0.0]);
+    draw.rotate_about([0.0, 1.0, 0.0], rotation[1], [0.0, 0.0, 0.0]);
+    draw.rotate_about([0.0, 0.0, 1.0], rotation[2], [0.0, 0.0, 0.0]);
+    draw.translate([HAND_SIDE * side, -HAND_DOWN - 0.6 * equip, -0.72]);
+    draw.scale([model.scale, model.scale, model.scale]);
+    draw.translate([-0.5, -0.5, -0.5]);
+    let mut drew = false;
+    for cube in &model.cubes {
+        let faces: [Option<CubeFace<'_>>; 6] = std::array::from_fn(|slot| {
+            cube.faces[slot].map(|uv| match uv {
+                Some(uv) => CubeFace::new(&model.sprite).with_uv(uv),
+                None => CubeFace::new(&model.sprite),
+            })
+        });
+        draw.push();
+        if let Some(turn) = cube.turn {
+            let pivot = [
+                turn.origin[0] / 16.0,
+                turn.origin[1] / 16.0,
+                turn.origin[2] / 16.0,
+            ];
+            draw.rotate_about(turn.axis, turn.angle, pivot);
+        }
+        drew |= draw.cube(cube.from, cube.to, faces, 0xFFFFFF);
+        draw.pop();
+    }
+    draw.pop();
+    drew
+}
+
 // O leitor da pasta, registrado no lib.rs: le as animacoes a cada recarga dos recursos.
 struct Listener;
 
@@ -299,14 +449,18 @@ impl ClientReloadListener for Listener {
     ) -> Result<Box<dyn ReloadApply>, ReloadResourceError> {
         let mut shots = BTreeMap::new();
         let mut aims = BTreeMap::new();
+        let mut models = BTreeMap::new();
         let shot_prefix = format!("{SHOT}/");
         let aim_prefix = format!("{AIM}/");
+        let model_prefix = format!("{MODEL}/");
         for id in context.list() {
             let path = id.path();
-            let (is_aim, name) = if let Some(name) = path.strip_prefix(shot_prefix.as_str()) {
-                (false, name)
+            let (kind, name) = if let Some(name) = path.strip_prefix(shot_prefix.as_str()) {
+                (0, name)
             } else if let Some(name) = path.strip_prefix(aim_prefix.as_str()) {
-                (true, name)
+                (1, name)
+            } else if let Some(name) = path.strip_prefix(model_prefix.as_str()) {
+                (2, name)
             } else {
                 continue;
             };
@@ -318,15 +472,24 @@ impl ClientReloadListener for Listener {
                 continue;
             };
             let key = format!("{}:{}", id.namespace(), name);
-            if is_aim {
-                aims.insert(key, read_aim(&json));
-            } else {
-                shots.insert(key, read_shot(&json));
+            match kind {
+                0 => {
+                    shots.insert(key, read_shot(&json));
+                }
+                1 => {
+                    aims.insert(key, read_aim(&json));
+                }
+                _ => {
+                    if let Some(model) = read_model(&json) {
+                        models.insert(key, model);
+                    }
+                }
             }
         }
         Ok(<dyn ReloadApply>::new(move || {
             *SHOTS.write().unwrap() = shots;
             *AIMS.write().unwrap() = aims;
+            *MODELS.write().unwrap() = models;
         }))
     }
 }

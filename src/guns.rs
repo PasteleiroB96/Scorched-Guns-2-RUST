@@ -441,6 +441,26 @@ pub fn render_hand(host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) -
     let is_aiming = aiming(host).is_some();
     let left_handed = host.gui_options().main_hand_left;
     let partial = event.render.partial;
+    if animation::has_model(&gun) {
+        // A arma tem modelo proprio: desenhamos a mao com caixas no lugar do desenho do jogo. Se nada for desenhado
+        // (a textura nao foi achada, por exemplo), o jogo desenha como sempre.
+        let mut translation = [0.0_f32; 3];
+        let mut rotation = [0.0_f32; 3];
+        animation::apply(
+            &gun,
+            is_aiming,
+            left_handed,
+            view_bob(host),
+            partial,
+            &mut translation,
+            &mut rotation,
+        );
+        let side = if left_handed { -1.0 } else { 1.0 };
+        let equip = event.render.equip;
+        if animation::draw_model(&mut *event.draw, &gun, translation, rotation, side, equip) {
+            return Flow::Cancel;
+        }
+    }
     animation::apply(
         &gun,
         is_aiming,

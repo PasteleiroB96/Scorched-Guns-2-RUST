@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.1
+
+- Pilot of the bone/part engine, on the flintlock pistol only: its first-person hand is now drawn by the mod, box by box, from its item model (`assets/scguns/gun_animations/model/flintlock_pistol.json`, a copy of the item model; new `model` category of the animation folder), through `render_hand`'s own draw context (`push`, `translate`, `rotate_about`, `scale`, `cube`), replacing the game's drawing. The mod redoes what the game does for a held item (the hand's place, the display scale and the model center) and puts the aim pose, the shot kick and the walking bob cancel on top, so the pistol should look and move as before. If no box can be drawn (texture not found), the game draws it as usual. This is the base for the animated parts of the next versions.
+
 ## 0.8.10
 
 - The right mouse button no longer uses anything while a gun is in the main hand (every use attempt, press and repeat, is cancelled): aiming used to repeat the use every 4 ticks, placing the off-hand torch and opening doors. Aiming now needs the button held for 3 ticks. A quick click, released before that, is replayed with `click_mapping` so it works as a normal click (open a door, place a block, use the off-hand item).
