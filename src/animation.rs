@@ -64,8 +64,9 @@ const DEFAULT_AIM: Aim = Aim {
     exit: 3.0,
 };
 
-// O modelo de uma arma para desenhar a mao com caixas (um por elemento do JSON de modelo de item): cada caixa com a
-// sua rotacao e as suas faces (o UV, se tem), mais a escala que o jogo da ao item na mao e o sprite da textura.
+// O modelo de uma arma para desenhar a mao com caixas: ossos (em hierarquia) com as caixas, que sao os elementos de um
+// JSON de modelo de item (cada uma com a sua rotacao e as suas faces, o UV se tem), mais a escala que o jogo da ao item
+// na mao e o sprite da textura.
 #[derive(Clone)]
 struct Cube {
     from: [f32; 3],
@@ -83,9 +84,20 @@ struct CubeTurn {
     origin: [f32; 3],
 }
 
+// Um osso: as caixas que ele leva, o pivo em que ele gira (no espaco do modelo, 0 a 16 por lado) e os ossos filhos
+// (indices em `Model::bones`), que acompanham o movimento dele.
+#[derive(Clone)]
+struct Bone {
+    cubes: Vec<Cube>,
+    pivot: [f32; 3],
+    children: Vec<usize>,
+}
+
 #[derive(Clone)]
 struct Model {
-    cubes: Vec<Cube>,
+    bones: Vec<Bone>,
+    // Os ossos sem pai (por onde o desenho comeca).
+    roots: Vec<usize>,
     scale: f32,
     sprite: String,
 }
@@ -318,7 +330,53 @@ fn read_aim(json: &Value) -> Aim {
     }
 }
 
-// Le o modelo de item de uma arma: os elementos (caixas), a escala na mao direita em primeira pessoa e a textura.
+// Le uma caixa (um elemento de modelo de item).
+fn read_cube(element: &Value) -> Cube {
+    let turn = element.get("rotation").and_then(|turn| {
+        let axis = match turn.get("axis")?.as_str()? {
+            "x" => [1.0, 0.0, 0.0],
+            "y" => [0.0, 1.0, 0.0],
+            "z" => [0.0, 0.0, 1.0],
+            _ => return None,
+        };
+        Some(CubeTurn {
+            axis,
+            angle: turn.get("angle")?.as_f64()? as f32,
+            origin: read_triple(turn, "origin", [8.0, 8.0, 8.0]),
+        })
+    });
+    let mut faces: [Option<Option<[f32; 4]>>; 6] = [None; 6];
+    for (slot, key) in ["down", "up", "north", "south", "west", "east"]
+        .iter()
+        .enumerate()
+    {
+        let Some(face) = element.get("faces").and_then(|faces| faces.get(*key)) else {
+            continue;
+        };
+        let uv = face
+            .get("uv")
+            .and_then(Value::as_array)
+            .filter(|uv| uv.len() == 4)
+            .and_then(|uv| {
+                Some([
+                    uv[0].as_f64()? as f32,
+                    uv[1].as_f64()? as f32,
+                    uv[2].as_f64()? as f32,
+                    uv[3].as_f64()? as f32,
+                ])
+            });
+        faces[slot] = Some(uv);
+    }
+    Cube {
+        from: read_triple(element, "from", [0.0; 3]),
+        to: read_triple(element, "to", [0.0; 3]),
+        turn,
+        faces,
+    }
+}
+
+// Le o modelo de uma arma: a escala na mao direita em primeira pessoa, a textura e os ossos (`bones`, cada um com
+// `name`, `parent`, `pivot` e `cubes`). Um JSON de modelo de item comum (`elements`) vira um osso so.
 fn read_model(json: &Value) -> Option<Model> {
     let scale = json
         .get("display")
@@ -334,52 +392,49 @@ fn read_model(json: &Value) -> Option<Model> {
         .or_else(|| textures.values().next())?
         .as_str()?
         .to_string();
-    let mut cubes = Vec::new();
-    for element in json.get("elements")?.as_array()? {
-        let turn = element.get("rotation").and_then(|turn| {
-            let axis = match turn.get("axis")?.as_str()? {
-                "x" => [1.0, 0.0, 0.0],
-                "y" => [0.0, 1.0, 0.0],
-                "z" => [0.0, 0.0, 1.0],
-                _ => return None,
-            };
-            Some(CubeTurn {
-                axis,
-                angle: turn.get("angle")?.as_f64()? as f32,
-                origin: read_triple(turn, "origin", [8.0, 8.0, 8.0]),
-            })
-        });
-        let mut faces: [Option<Option<[f32; 4]>>; 6] = [None; 6];
-        for (slot, key) in ["down", "up", "north", "south", "west", "east"]
-            .iter()
-            .enumerate()
-        {
-            let Some(face) = element.get("faces").and_then(|faces| faces.get(*key)) else {
-                continue;
-            };
-            let uv = face
-                .get("uv")
-                .and_then(Value::as_array)
-                .filter(|uv| uv.len() == 4)
-                .and_then(|uv| {
-                    Some([
-                        uv[0].as_f64()? as f32,
-                        uv[1].as_f64()? as f32,
-                        uv[2].as_f64()? as f32,
-                        uv[3].as_f64()? as f32,
-                    ])
-                });
-            faces[slot] = Some(uv);
+    let mut bones: Vec<Bone> = Vec::new();
+    let mut roots = Vec::new();
+    if let Some(list) = json.get("bones").and_then(Value::as_array) {
+        let mut index: BTreeMap<String, usize> = BTreeMap::new();
+        for bone in list {
+            let at = bones.len();
+            bones.push(Bone {
+                cubes: bone
+                    .get("cubes")
+                    .and_then(Value::as_array)
+                    .map(|cubes| cubes.iter().map(read_cube).collect())
+                    .unwrap_or_default(),
+                pivot: read_triple(bone, "pivot", [8.0, 8.0, 8.0]),
+                children: Vec::new(),
+            });
+            let parent = bone
+                .get("parent")
+                .and_then(Value::as_str)
+                .and_then(|parent| index.get(parent).copied());
+            match parent {
+                Some(parent) => bones[parent].children.push(at),
+                None => roots.push(at),
+            }
+            if let Some(name) = bone.get("name").and_then(Value::as_str) {
+                index.insert(name.to_string(), at);
+            }
         }
-        cubes.push(Cube {
-            from: read_triple(element, "from", [0.0; 3]),
-            to: read_triple(element, "to", [0.0; 3]),
-            turn,
-            faces,
+    } else {
+        bones.push(Bone {
+            cubes: json
+                .get("elements")?
+                .as_array()?
+                .iter()
+                .map(read_cube)
+                .collect(),
+            pivot: [8.0, 8.0, 8.0],
+            children: Vec::new(),
         });
+        roots.push(0);
     }
     Some(Model {
-        cubes,
+        bones,
+        roots,
         scale,
         sprite,
     })
@@ -416,7 +471,27 @@ pub fn draw_model(
     draw.scale([model.scale, model.scale, model.scale]);
     draw.translate([-0.5, -0.5, -0.5]);
     let mut drew = false;
-    for cube in &model.cubes {
+    for &root in &model.roots {
+        drew |= draw_bone(draw, model, root);
+    }
+    draw.pop();
+    drew
+}
+
+// Desenha um osso e os filhos dele. O osso gira em torno do pivo dele (a animacao entra entre as duas translacoes, nas
+// proximas versoes) e leva os filhos junto.
+fn draw_bone(draw: &mut dyn BlockEntityDrawContext, model: &Model, index: usize) -> bool {
+    let bone = &model.bones[index];
+    let pivot = [
+        bone.pivot[0] / 16.0,
+        bone.pivot[1] / 16.0,
+        bone.pivot[2] / 16.0,
+    ];
+    draw.push();
+    draw.translate(pivot);
+    draw.translate([-pivot[0], -pivot[1], -pivot[2]]);
+    let mut drew = false;
+    for cube in &bone.cubes {
         let faces: [Option<CubeFace<'_>>; 6] = std::array::from_fn(|slot| {
             cube.faces[slot].map(|uv| match uv {
                 Some(uv) => CubeFace::new(&model.sprite).with_uv(uv),
@@ -434,6 +509,9 @@ pub fn draw_model(
         }
         drew |= draw.cube(cube.from, cube.to, faces, 0xFFFFFF);
         draw.pop();
+    }
+    for &child in &bone.children {
+        drew |= draw_bone(draw, model, child);
     }
     draw.pop();
     drew

@@ -1,8 +1,13 @@
 # Changelog
 
+## 0.9.2
+
+- The flintlock pistol model now has bones. `gun_animations/model/flintlock_pistol.json` is made of 19 bones taken from the original geometry (`geo/item/gun/flintlock_pistol.geo.json`): each bone has a `name`, a `parent`, a `pivot` and the `cubes` it carries (the same elements the item model had, one by one, grouped by the bone that owns them: gun_body 14, ram 1, hammer 1, wooden_stock 7). The pivots were converted to the item model space (the item model is the geometry scaled by 0.7968 with the X axis mirrored, an exact fit). The engine draws the bones as a tree: a bone turns around its pivot and carries its children. Nothing is animated yet, so the pistol must look exactly as in 0.9.1; the animations come next. A model file with plain `elements` still works (one bone).
+
 ## 0.9.1
 
 - Pilot of the bone/part engine, on the flintlock pistol only: its first-person hand is now drawn by the mod, box by box, from its item model (`assets/scguns/gun_animations/model/flintlock_pistol.json`, a copy of the item model; new `model` category of the animation folder), through `render_hand`'s own draw context (`push`, `translate`, `rotate_about`, `scale`, `cube`), replacing the game's drawing. The mod redoes what the game does for a held item (the hand's place, the display scale and the model center) and puts the aim pose, the shot kick and the walking bob cancel on top, so the pistol should look and move as before. If no box can be drawn (texture not found), the game draws it as usual. This is the base for the animated parts of the next versions.
+- The pinned Horizon moved from `0a875da` (the removed 20 Nov update) to `f1bb66f` (nightly 2026-11-22). The SDK surface change is additive, so no code change was needed.
 
 ## 0.8.10
 
