@@ -202,6 +202,13 @@ pub fn keep_recoil(recoil: ToClient<VarInt>) {
     *RECOIL_MSG.lock().unwrap() = Some(recoil);
 }
 
+// A mensagem "recarga comecou", do servidor para o cliente: o numero e a duracao da recarga em ticks.
+static RELOAD_MSG: Mutex<Option<ToClient<VarInt>>> = Mutex::new(None);
+
+pub fn keep_reload_start(message: ToClient<VarInt>) {
+    *RELOAD_MSG.lock().unwrap() = Some(message);
+}
+
 pub fn keep_reload(reload: ToServer<VarInt>) {
     *RELOAD.lock().unwrap() = Some(reload);
 }
@@ -328,6 +335,38 @@ const RECOIL_RECOVER: f32 = 0.5;
 // Mirando, o recuo fica esta parte do que seria.
 const AIM_RECOIL: f32 = 0.5;
 
+// O servidor avisou que uma recarga comecou (e quantos ticks ela leva). O cliente toca o clipe de recarga da arma que o
+// jogador segura, com essa duracao.
+static PENDING_RELOAD: Mutex<Option<i32>> = Mutex::new(None);
+
+pub fn reloading(ticks: i32) -> Result<(), String> {
+    *PENDING_RELOAD.lock().unwrap() = Some(ticks);
+    Ok(())
+}
+
+fn start_reload_clip(host: &dyn ClientHost) {
+    let Some(ticks) = PENDING_RELOAD.lock().unwrap().take() else {
+        return;
+    };
+    if let Some(gun) = held_gun(host) {
+        animation::play_clip(&gun, "reload", Some(ticks as f32));
+    }
+}
+
+// A arma que o jogador segurava no tick anterior: quando muda para uma de nossas armas, toca o clipe de sacar.
+static LAST_HELD: Mutex<Option<String>> = Mutex::new(None);
+
+fn track_held(host: &dyn ClientHost) {
+    let now = held_gun(host);
+    let mut last = LAST_HELD.lock().unwrap();
+    if *last != now {
+        if let Some(gun) = &now {
+            animation::play_clip(gun, "draw", None);
+        }
+        *last = now;
+    }
+}
+
 // O servidor avisou que o tiro saiu (e se o jogador estava mirando). O cliente dá o recuo no proximo tick, com a arma
 // que o jogador segura: assim o recuo e os numeros da arma vem dos arquivos de animacao do proprio cliente.
 static PENDING_SHOT: Mutex<Option<bool>> = Mutex::new(None);
@@ -353,7 +392,7 @@ fn start_recoil(host: &dyn ClientHost) {
     recoil.recover += up * scale * RECOIL_RECOVER;
     recoil.side += drift;
     recoil.hold = RECOIL_HOLD;
-    animation::play_shot(&gun, scale);
+    animation::play_shot(&gun, scale, aiming);
 }
 
 // Um passo do recuo por tick: a camera sobe (RECOIL_CLIMB do que falta a cada tick, e o fim de uma vez), fica levantada
@@ -457,7 +496,15 @@ pub fn render_hand(host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) -
         );
         let side = if left_handed { -1.0 } else { 1.0 };
         let equip = event.render.equip;
-        if animation::draw_model(&mut *event.draw, &gun, translation, rotation, side, equip) {
+        if animation::draw_model(
+            &mut *event.draw,
+            &gun,
+            translation,
+            rotation,
+            side,
+            equip,
+            partial,
+        ) {
             return Flow::Cancel;
         }
     }
@@ -514,6 +561,8 @@ pub fn attack_key(
 pub fn client_tick(host: &mut dyn ClientHost) {
     animation::tick();
     track_use(host);
+    track_held(host);
+    start_reload_clip(host);
     start_recoil(host);
     apply_recoil(host);
     if host.consume_click(MOD_ID, RELOAD_KEY) && held_gun(host).is_some() {
@@ -767,35 +816,41 @@ fn random() -> f64 {
 pub fn reload(cx: &mut dyn IPayloadContext) -> Result<(), String> {
     let player = cx.player().map_err(|_| "sem jogador".to_string())?;
     let host = cx.server_host().map_err(|_| "sem servidor".to_string())?;
-    start_reload(host, player);
+    let started = start_reload(host, player);
+    // A recarga comecou: avisa o jogador (e quanto ela leva) para o cliente tocar a animacao.
+    if let Some(ticks) = started {
+        if let Some(token) = RELOAD_MSG.lock().unwrap().as_ref() {
+            let _ = token.reply(cx, &VarInt(ticks));
+        }
+    }
     Ok(())
 }
 
 // Comeca a recarga se a arma na mao tem lugar, ha municao no inventario e a arma nao esta esperando. A espera
 // do item (e a barra sobre ele) dura a recarga inteira, e tambem impede o tiro enquanto ela corre.
-fn start_reload(host: &mut dyn ServerHost, player: PlayerRef) {
+fn start_reload(host: &mut dyn ServerHost, player: PlayerRef) -> Option<i32> {
     let Some(living) = host.living(player.entity()) else {
-        return;
+        return None;
     };
     let Some(held) = living.hand_item(host, Hand::Main) else {
-        return;
+        return None;
     };
     let Some(gun) = gun_for(host, &held) else {
-        return;
+        return None;
     };
     // No Criativo nao ha recarga, e uma arma cheia nao recarrega.
     if player.has_infinite_materials(host) == Some(true)
         || player.has_item_cooldown(host, &gun.id) != Some(false)
         || loaded(&held) >= i32::from(gun.magazine)
     {
-        return;
+        return None;
     }
     let Some(slot) = player.selected_slot(host) else {
-        return;
+        return None;
     };
     if ammo_stacks(host, player, &gun).is_empty() {
         sound(host, player, "minecraft:block.dispenser.fail", 0.6, 1.4);
-        return;
+        return None;
     }
     RELOADS.lock().unwrap().push(Reload {
         player: player.uuid(),
@@ -805,13 +860,14 @@ fn start_reload(host: &mut dyn ServerHost, player: PlayerRef) {
     });
     let _ = player.set_item_cooldown(host, &gun.id, gun.reload);
     sound(host, player, "minecraft:item.crossbow.loading_start", 0.8, 1.0);
+    Some(gun.reload)
 }
 
 // O tick das recargas em andamento.
 fn tick_reloads(host: &mut dyn ServerHost) {
     let mut reloads = std::mem::take(&mut *RELOADS.lock().unwrap());
     if reloads.is_empty() {
-        return;
+        return None;
     }
     reloads.retain_mut(|reload| reload_step(host, reload));
     RELOADS.lock().unwrap().extend(reloads);

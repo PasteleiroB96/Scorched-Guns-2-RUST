@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.3
+
+- Bone animations on the flintlock pistol. New `clip` category of the animation folder: `gun_animations/clip/flintlock_pistol.json` holds the `shoot`, `aim_shoot`, `draw` and `reload` clips of the original animation file, converted to keyframes `[time in seconds, x, y, z, 1 if the curve is smooth]` per bone (`rotation` in degrees, `position`, `scale`), with the original values. The engine samples them (linear or catmull-rom) and applies them to the bones when drawing: a bone moves by `position`, then turns around its pivot in the order Z, Y, X, then scales. The conversion to the model space: positions use the model's `geo_scale` and mirror X; the rotation about X keeps its sign and the rotations about Y and Z are mirrored (found by checking that the recoil lifts the muzzle and the cocked hammer goes back).
+- A shot plays `shoot` (`aim_shoot` while aiming) instead of the generic hand kick, when the gun has the clip; the camera recoil is unchanged. Switching to the gun plays `draw`. A reload plays `reload`: the server now tells the shooter's client when a reload started and how many ticks it takes (new `scguns:reload_start` message), and the clip is stretched to that duration. The arms and the ball are not drawn yet.
+
 ## 0.9.2
 
 - The flintlock pistol model now has bones. `gun_animations/model/flintlock_pistol.json` is made of 19 bones taken from the original geometry (`geo/item/gun/flintlock_pistol.geo.json`): each bone has a `name`, a `parent`, a `pivot` and the `cubes` it carries (the same elements the item model had, one by one, grouped by the bone that owns them: gun_body 14, ram 1, hammer 1, wooden_stock 7). The pivots were converted to the item model space (the item model is the geometry scaled by 0.7968 with the X axis mirrored, an exact fit). The engine draws the bones as a tree: a bone turns around its pivot and carries its children. Nothing is animated yet, so the pistol must look exactly as in 0.9.1; the animations come next. A model file with plain `elements` still works (one bone).

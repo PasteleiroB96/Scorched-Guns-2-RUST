@@ -131,6 +131,11 @@ impl Hooks for ScGuns {
                 |_: VarInt, cx: &mut dyn IPayloadContext| guns::reload(cx),
             );
             guns::keep_reload(reload);
+            let reload_start = view.play_to_client_typed::<VarInt>(
+                PayloadId("scguns:reload_start".into()),
+                |value: VarInt, _: &mut dyn IPayloadContext| guns::reloading(value.0),
+            );
+            guns::keep_reload_start(reload_start);
         }
         // A tecla de recarregar (R), que o jogador troca em Controles.
         registrar.register_key_mapping(

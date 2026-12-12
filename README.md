@@ -2,7 +2,7 @@
 
 Port do **Scorched Guns 2** (Ribs498 e equipe) para o **Horizon** (Minecraft Rust Edition, Minecraft 26.3).
 
-**Versão 0.9.2 — nível Antigo, com disparo, recarga e física dos tiros.**
+**Versão 0.9.3 — nível Antigo, com disparo, recarga e física dos tiros.**
 
 ## O que já funciona
 
@@ -82,3 +82,6 @@ Os números de cada arma não estão mais no código: ficam em arquivos JSON. Um
 **Cliente** — `assets/<namespace>/gun_animations/` (resource packs podem trocar). A arma só é reconhecida no cliente se tiver `aim/<arma>.json` ou `shot/<arma>.json`:
 - `aim/<arma>.json`: `position`, `rotation`, `enter`, `exit`, `offhand_drop` e `zoom` (quanto o campo de visão fecha ao mirar; 1 não muda nada).
 - `shot/<arma>.json`: `translation`, `rotation`, `rise`, `fall` (o coice da arma na mão) e `camera_up` e `camera_side` (o recuo da câmera, em graus).
+
+**Modelo em ossos e animações** (só a Pistola de pederneira por enquanto): `gun_animations/model/<arma>.json` traz os ossos (`name`, `parent`, `pivot`, `cubes`) e `geo_scale` (quanto vale uma unidade da geometria original no modelo), e `gun_animations/clip/<arma>.json` os clipes `shoot`, `aim_shoot`, `draw` e `reload`, com os quadros-chave `[tempo em segundos, x, y, z, 1 se a curva é suave]` de cada osso (`rotation` em graus, `position` e `scale`), com os valores do arquivo original. O tiro toca `shoot` (ou `aim_shoot` mirando) no lugar do coice genérico, a recarga toca `reload` com a duração da recarga da arma, e trocar para a arma toca `draw`.
+

@@ -1,8 +1,9 @@
 // O motor das animacoes das armas na mao (primeira pessoa): so o essencial para elas acontecerem.
 // Cada animacao e um arquivo JSON em `assets/<namespace>/gun_animations/<tipo>/<arma>.json`, lido na recarga dos
 // recursos (resource packs podem trocar ou acrescentar). Uma arma sem arquivo usa a animacao padrao do tipo.
-// Tipos hoje: `shot` (o coice do tiro e o recuo da camera), `aim` (onde a arma termina ao mirar e o zoom) e `model`
-// (o modelo da arma para desenhar a mao com caixas, so para as armas que ja tem). Os hooks que o jogo chama ficam no lib.rs e so
+// Tipos hoje: `shot` (o coice do tiro e o recuo da camera), `aim` (onde a arma termina ao mirar e o zoom), `model` (o
+// modelo da arma em ossos para desenhar a mao com caixas) e `clip` (as animacoes dos ossos: tiro, sacar, recarga),
+// os dois ultimos so para as armas que ja tem. Os hooks que o jogo chama ficam no lib.rs e so
 // repassam para ca. Translacoes em blocos e rotacoes em graus, no espaco da mao: +x direita, +y cima, +z vem para o
 // jogador, e um giro positivo no eixo x levanta o cano.
 
@@ -17,6 +18,7 @@ const DIRECTORY: &str = "gun_animations";
 const SHOT: &str = "shot";
 const AIM: &str = "aim";
 const MODEL: &str = "model";
+const CLIP: &str = "clip";
 
 // Um coice: a pose no pico e os ticks que ele leva para subir ao pico e para voltar, e o recuo da camera a cada tiro
 // (`camera_up` e o quanto ela sobe e `camera_side` o desvio maximo para o lado, em graus).
@@ -88,6 +90,7 @@ struct CubeTurn {
 // (indices em `Model::bones`), que acompanham o movimento dele.
 #[derive(Clone)]
 struct Bone {
+    name: String,
     cubes: Vec<Cube>,
     pivot: [f32; 3],
     children: Vec<usize>,
@@ -100,12 +103,59 @@ struct Model {
     roots: Vec<usize>,
     scale: f32,
     sprite: String,
+    // Quantas unidades do modelo vale uma unidade da geometria original (o modelo de item e a geometria escalada);
+    // converte as posicoes dos clipes, que vem na unidade da geometria original.
+    geo_scale: f32,
+}
+
+// Um quadro-chave de um clipe: o instante (em segundos do clipe), o valor e se a curva ate ele e suave (catmull-rom)
+// ou reta.
+#[derive(Clone, Copy)]
+struct Key {
+    time: f32,
+    value: [f32; 3],
+    smooth: bool,
+}
+
+// Os quadros-chave de um osso: a rotacao (graus), a posicao e a escala.
+#[derive(Clone, Default)]
+struct Tracks {
+    rotation: Vec<Key>,
+    position: Vec<Key>,
+    scale: Vec<Key>,
+}
+
+// Um clipe de animacao: a duracao (segundos) e os quadros-chave de cada osso, com os valores do original.
+#[derive(Clone)]
+struct Clip {
+    length: f32,
+    bones: BTreeMap<String, Tracks>,
+}
+
+// O clipe em curso: de qual arma, qual, quando comecou (em ticks do cliente) e a velocidade (1 = como no original).
+#[derive(Clone)]
+struct ClipPlay {
+    gun: String,
+    name: String,
+    start: f32,
+    speed: f32,
+}
+
+// A pose de um osso num instante do clipe.
+#[derive(Clone, Copy)]
+struct BonePose {
+    rotation: [f32; 3],
+    position: [f32; 3],
+    scale: [f32; 3],
 }
 
 // As animacoes lidas, pela id da arma (`scguns:musket`).
 static SHOTS: RwLock<BTreeMap<String, Shot>> = RwLock::new(BTreeMap::new());
 static AIMS: RwLock<BTreeMap<String, Aim>> = RwLock::new(BTreeMap::new());
 static MODELS: RwLock<BTreeMap<String, Model>> = RwLock::new(BTreeMap::new());
+// Os clipes de cada arma, pela id da arma e depois pelo nome do clipe (`shoot`, `aim_shoot`, `draw`, `reload`).
+static CLIPS: RwLock<BTreeMap<String, BTreeMap<String, Clip>>> = RwLock::new(BTreeMap::new());
+static CLIP_PLAY: Mutex<Option<ClipPlay>> = Mutex::new(None);
 
 // O coice que esta tocando: qual, quando comecou (em ticks do cliente) e a escala da pose.
 #[derive(Clone, Copy)]
@@ -181,8 +231,13 @@ pub fn camera_kick(gun: &str) -> (f32, f32) {
     (shot.camera_up, shot.camera_side)
 }
 
-// Comeca o coice da arma (o tiro saiu). `scale` reduz a pose (mirando, por exemplo).
-pub fn play_shot(gun: &str, scale: f32) {
+// Comeca o coice da arma (o tiro saiu). `scale` reduz a pose (mirando, por exemplo). Se o modelo da arma tem o clipe
+// de tiro, ele anima o coice e o coice generico nao entra.
+pub fn play_shot(gun: &str, scale: f32, aiming: bool) {
+    let name = if aiming { "aim_shoot" } else { "shoot" };
+    if play_clip(gun, name, None) || play_clip(gun, "shoot", None) {
+        return;
+    }
     let shot = SHOTS
         .read()
         .unwrap()
@@ -330,6 +385,154 @@ fn read_aim(json: &Value) -> Aim {
     }
 }
 
+// Comeca um clipe da arma. `ticks` e a duracao que ele deve ter (a recarga, por exemplo, dura o que a arma leva para
+// recarregar); sem ele toca na velocidade do original. Devolve se a arma tem o clipe.
+pub fn play_clip(gun: &str, name: &str, ticks: Option<f32>) -> bool {
+    let clips = CLIPS.read().unwrap();
+    let Some(clip) = clips.get(gun).and_then(|clips| clips.get(name)) else {
+        return false;
+    };
+    let speed = match ticks {
+        Some(ticks) if ticks > 0.0 => clip.length / (ticks / 20.0),
+        _ => 1.0,
+    };
+    *CLIP_PLAY.lock().unwrap() = Some(ClipPlay {
+        gun: gun.to_string(),
+        name: name.to_string(),
+        start: TICKS.load(AtomicOrdering::Relaxed) as f32,
+        speed,
+    });
+    true
+}
+
+// Interpolacao catmull-rom entre o quadro `i` e o seguinte.
+fn catmull(keys: &[Key], i: usize, u: f32) -> [f32; 3] {
+    let p0 = keys[i.saturating_sub(1)].value;
+    let p1 = keys[i].value;
+    let p2 = keys[i + 1].value;
+    let p3 = keys[(i + 2).min(keys.len() - 1)].value;
+    let mut out = [0.0; 3];
+    for axis in 0..3 {
+        out[axis] = 0.5
+            * (2.0 * p1[axis]
+                + (-p0[axis] + p2[axis]) * u
+                + (2.0 * p0[axis] - 5.0 * p1[axis] + 4.0 * p2[axis] - p3[axis]) * u * u
+                + (-p0[axis] + 3.0 * p1[axis] - 3.0 * p2[axis] + p3[axis]) * u * u * u);
+    }
+    out
+}
+
+// O valor de uma lista de quadros-chave no instante `time`: antes do primeiro e depois do ultimo fica parado.
+fn sample(keys: &[Key], time: f32, default: [f32; 3]) -> [f32; 3] {
+    let (Some(first), Some(last)) = (keys.first(), keys.last()) else {
+        return default;
+    };
+    if time <= first.time {
+        return first.value;
+    }
+    if time >= last.time {
+        return last.value;
+    }
+    let Some(i) = keys.iter().rposition(|key| key.time <= time) else {
+        return first.value;
+    };
+    let (from, to) = (keys[i], keys[i + 1]);
+    let u = ((time - from.time) / (to.time - from.time).max(1e-6)).clamp(0.0, 1.0);
+    if to.smooth {
+        catmull(keys, i, u)
+    } else {
+        [
+            from.value[0] + (to.value[0] - from.value[0]) * u,
+            from.value[1] + (to.value[1] - from.value[1]) * u,
+            from.value[2] + (to.value[2] - from.value[2]) * u,
+        ]
+    }
+}
+
+// As poses dos ossos no clipe em curso, por nome do osso (vazio se nao ha clipe desta arma tocando).
+fn current_poses(gun: &str, partial: f32) -> BTreeMap<String, BonePose> {
+    let mut poses = BTreeMap::new();
+    let play = match CLIP_PLAY.lock().unwrap().as_ref() {
+        Some(play) if play.gun == gun => play.clone(),
+        _ => return poses,
+    };
+    let seconds = (now(partial) - play.start).max(0.0) / 20.0 * play.speed;
+    let clips = CLIPS.read().unwrap();
+    let Some(clip) = clips.get(gun).and_then(|clips| clips.get(&play.name)) else {
+        return poses;
+    };
+    if seconds >= clip.length {
+        // O clipe acabou: o osso volta ao repouso.
+        *CLIP_PLAY.lock().unwrap() = None;
+        return poses;
+    }
+    for (bone, tracks) in &clip.bones {
+        poses.insert(
+            bone.clone(),
+            BonePose {
+                rotation: sample(&tracks.rotation, seconds, [0.0, 0.0, 0.0]),
+                position: sample(&tracks.position, seconds, [0.0, 0.0, 0.0]),
+                scale: sample(&tracks.scale, seconds, [1.0, 1.0, 1.0]),
+            },
+        );
+    }
+    poses
+}
+
+// Le uma lista de quadros-chave: cada um e `[tempo, x, y, z, 1 se a curva e suave]`.
+fn read_keys(value: Option<&Value>) -> Vec<Key> {
+    let Some(list) = value.and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter_map(|key| {
+            let key = key.as_array()?;
+            if key.len() < 4 {
+                return None;
+            }
+            Some(Key {
+                time: key[0].as_f64()? as f32,
+                value: [
+                    key[1].as_f64()? as f32,
+                    key[2].as_f64()? as f32,
+                    key[3].as_f64()? as f32,
+                ],
+                smooth: key.get(4).and_then(Value::as_f64).unwrap_or(0.0) > 0.5,
+            })
+        })
+        .collect()
+}
+
+// Le os clipes de uma arma (`clips`: nome, `length` e `bones` com `rotation`, `position` e `scale`).
+fn read_clips(json: &Value) -> BTreeMap<String, Clip> {
+    let mut clips = BTreeMap::new();
+    let Some(object) = json.get("clips").and_then(Value::as_object) else {
+        return clips;
+    };
+    for (name, clip) in object {
+        let length = clip
+            .get("length")
+            .and_then(Value::as_f64)
+            .unwrap_or(1.0)
+            .max(0.01) as f32;
+        let mut bones = BTreeMap::new();
+        if let Some(list) = clip.get("bones").and_then(Value::as_object) {
+            for (bone, tracks) in list {
+                bones.insert(
+                    bone.clone(),
+                    Tracks {
+                        rotation: read_keys(tracks.get("rotation")),
+                        position: read_keys(tracks.get("position")),
+                        scale: read_keys(tracks.get("scale")),
+                    },
+                );
+            }
+        }
+        clips.insert(name.clone(), Clip { length, bones });
+    }
+    clips
+}
+
 // Le uma caixa (um elemento de modelo de item).
 fn read_cube(element: &Value) -> Cube {
     let turn = element.get("rotation").and_then(|turn| {
@@ -399,6 +602,11 @@ fn read_model(json: &Value) -> Option<Model> {
         for bone in list {
             let at = bones.len();
             bones.push(Bone {
+                name: bone
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
                 cubes: bone
                     .get("cubes")
                     .and_then(Value::as_array)
@@ -421,6 +629,7 @@ fn read_model(json: &Value) -> Option<Model> {
         }
     } else {
         bones.push(Bone {
+            name: String::new(),
             cubes: json
                 .get("elements")?
                 .as_array()?
@@ -437,6 +646,10 @@ fn read_model(json: &Value) -> Option<Model> {
         roots,
         scale,
         sprite,
+        geo_scale: json
+            .get("geo_scale")
+            .and_then(Value::as_f64)
+            .unwrap_or(1.0) as f32,
     })
 }
 
@@ -457,6 +670,7 @@ pub fn draw_model(
     rotation: [f32; 3],
     side: f32,
     equip: f32,
+    partial: f32,
 ) -> bool {
     let models = MODELS.read().unwrap();
     let Some(model) = models.get(gun) else {
@@ -470,25 +684,50 @@ pub fn draw_model(
     draw.translate([HAND_SIDE * side, -HAND_DOWN - 0.6 * equip, -0.72]);
     draw.scale([model.scale, model.scale, model.scale]);
     draw.translate([-0.5, -0.5, -0.5]);
+    let poses = current_poses(gun, partial);
     let mut drew = false;
     for &root in &model.roots {
-        drew |= draw_bone(draw, model, root);
+        drew |= draw_bone(draw, model, &poses, root);
     }
     draw.pop();
     drew
 }
 
-// Desenha um osso e os filhos dele. O osso gira em torno do pivo dele (a animacao entra entre as duas translacoes, nas
-// proximas versoes) e leva os filhos junto.
-fn draw_bone(draw: &mut dyn BlockEntityDrawContext, model: &Model, index: usize) -> bool {
+// Desenha um osso e os filhos dele. Com a pose de um clipe, o osso se desloca e gira em torno do pivo dele (e escala),
+// e leva os filhos junto. Os valores do clipe estao na convencao do original: a posicao fica na unidade da geometria
+// e com o eixo X espelhado em relacao ao modelo, e a rotacao tem os eixos Y e Z espelhados (o X do modelo e o da
+// geometria giram do mesmo jeito); a ordem e Z, Y, X.
+fn draw_bone(
+    draw: &mut dyn BlockEntityDrawContext,
+    model: &Model,
+    poses: &BTreeMap<String, BonePose>,
+    index: usize,
+) -> bool {
     let bone = &model.bones[index];
+    let pose = poses.get(&bone.name).copied();
     let pivot = [
         bone.pivot[0] / 16.0,
         bone.pivot[1] / 16.0,
         bone.pivot[2] / 16.0,
     ];
     draw.push();
+    if let Some(pose) = pose {
+        let unit = model.geo_scale / 16.0;
+        draw.translate([
+            -pose.position[0] * unit,
+            pose.position[1] * unit,
+            pose.position[2] * unit,
+        ]);
+    }
     draw.translate(pivot);
+    if let Some(pose) = pose {
+        draw.rotate_about([0.0, 0.0, 1.0], -pose.rotation[2], [0.0, 0.0, 0.0]);
+        draw.rotate_about([0.0, 1.0, 0.0], -pose.rotation[1], [0.0, 0.0, 0.0]);
+        draw.rotate_about([1.0, 0.0, 0.0], pose.rotation[0], [0.0, 0.0, 0.0]);
+        if pose.scale != [1.0, 1.0, 1.0] {
+            draw.scale(pose.scale);
+        }
+    }
     draw.translate([-pivot[0], -pivot[1], -pivot[2]]);
     let mut drew = false;
     for cube in &bone.cubes {
@@ -511,7 +750,7 @@ fn draw_bone(draw: &mut dyn BlockEntityDrawContext, model: &Model, index: usize)
         draw.pop();
     }
     for &child in &bone.children {
-        drew |= draw_bone(draw, model, child);
+        drew |= draw_bone(draw, model, poses, child);
     }
     draw.pop();
     drew
@@ -528,6 +767,8 @@ impl ClientReloadListener for Listener {
         let mut shots = BTreeMap::new();
         let mut aims = BTreeMap::new();
         let mut models = BTreeMap::new();
+        let mut clips = BTreeMap::new();
+        let clip_prefix = format!("{CLIP}/");
         let shot_prefix = format!("{SHOT}/");
         let aim_prefix = format!("{AIM}/");
         let model_prefix = format!("{MODEL}/");
@@ -539,6 +780,8 @@ impl ClientReloadListener for Listener {
                 (1, name)
             } else if let Some(name) = path.strip_prefix(model_prefix.as_str()) {
                 (2, name)
+            } else if let Some(name) = path.strip_prefix(clip_prefix.as_str()) {
+                (3, name)
             } else {
                 continue;
             };
@@ -557,10 +800,13 @@ impl ClientReloadListener for Listener {
                 1 => {
                     aims.insert(key, read_aim(&json));
                 }
-                _ => {
+                2 => {
                     if let Some(model) = read_model(&json) {
                         models.insert(key, model);
                     }
+                }
+                _ => {
+                    clips.insert(key, read_clips(&json));
                 }
             }
         }
@@ -568,6 +814,7 @@ impl ClientReloadListener for Listener {
             *SHOTS.write().unwrap() = shots;
             *AIMS.write().unwrap() = aims;
             *MODELS.write().unwrap() = models;
+            *CLIPS.write().unwrap() = clips;
         }))
     }
 }
