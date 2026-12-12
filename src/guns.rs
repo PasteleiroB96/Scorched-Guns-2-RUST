@@ -867,7 +867,7 @@ fn start_reload(host: &mut dyn ServerHost, player: PlayerRef) -> Option<i32> {
 fn tick_reloads(host: &mut dyn ServerHost) {
     let mut reloads = std::mem::take(&mut *RELOADS.lock().unwrap());
     if reloads.is_empty() {
-        return None;
+        return;
     }
     reloads.retain_mut(|reload| reload_step(host, reload));
     RELOADS.lock().unwrap().extend(reloads);
