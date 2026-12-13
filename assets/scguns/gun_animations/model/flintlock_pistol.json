@@ -1,5 +1,10 @@
 {
  "geo_scale": 0.79682,
+ "rotation_signs": [
+  -1,
+  -1,
+  1
+ ],
  "textures": {
   "0": "scguns:item/gun/flintlock_pistol",
   "particle": "scguns:item/gun/flintlock_pistol"

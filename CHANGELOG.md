@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.4
+
+- Fixed the direction of the bone rotations. In 0.9.3 the reload turned the pistol muzzle down and out of the screen (the clip tilts the body 80 degrees about X, which only makes sense with the muzzle up); side by side frames of the original and of this project confirmed the X sign was inverted. The signs that take the clip rotations (X, Y, Z) to the drawing are now data in the model, `rotation_signs`, defaulting to `[-1, -1, 1]` (the original format inverts X and Y and keeps Z). X was confirmed by the frames; Y and Z follow the format's rule and can be flipped in the model file if a turn goes the wrong way.
+
 ## 0.9.3
 
 - Bone animations on the flintlock pistol. New `clip` category of the animation folder: `gun_animations/clip/flintlock_pistol.json` holds the `shoot`, `aim_shoot`, `draw` and `reload` clips of the original animation file, converted to keyframes `[time in seconds, x, y, z, 1 if the curve is smooth]` per bone (`rotation` in degrees, `position`, `scale`), with the original values. The engine samples them (linear or catmull-rom) and applies them to the bones when drawing: a bone moves by `position`, then turns around its pivot in the order Z, Y, X, then scales. The conversion to the model space: positions use the model's `geo_scale` and mirror X; the rotation about X keeps its sign and the rotations about Y and Z are mirrored (found by checking that the recoil lifts the muzzle and the cocked hammer goes back).

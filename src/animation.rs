@@ -106,6 +106,9 @@ struct Model {
     // Quantas unidades do modelo vale uma unidade da geometria original (o modelo de item e a geometria escalada);
     // converte as posicoes dos clipes, que vem na unidade da geometria original.
     geo_scale: f32,
+    // Os sinais que levam as rotacoes dos clipes (X, Y, Z) aos graus que o desenho usa: o original usa X e Y invertidos
+    // e Z igual, entao o padrao e [-1, -1, 1]. Se uma rotacao sair ao contrario, troca-se o sinal dela no modelo.
+    rotation_signs: [f32; 3],
 }
 
 // Um quadro-chave de um clipe: o instante (em segundos do clipe), o valor e se a curva ate ele e suave (catmull-rom)
@@ -650,6 +653,7 @@ fn read_model(json: &Value) -> Option<Model> {
             .get("geo_scale")
             .and_then(Value::as_f64)
             .unwrap_or(1.0) as f32,
+        rotation_signs: read_triple(json, "rotation_signs", [-1.0, -1.0, 1.0]),
     })
 }
 
@@ -695,8 +699,8 @@ pub fn draw_model(
 
 // Desenha um osso e os filhos dele. Com a pose de um clipe, o osso se desloca e gira em torno do pivo dele (e escala),
 // e leva os filhos junto. Os valores do clipe estao na convencao do original: a posicao fica na unidade da geometria
-// e com o eixo X espelhado em relacao ao modelo, e a rotacao tem os eixos Y e Z espelhados (o X do modelo e o da
-// geometria giram do mesmo jeito); a ordem e Z, Y, X.
+// e com o eixo X espelhado em relacao ao modelo, e a rotacao usa os sinais `rotation_signs` do modelo (o original
+// inverte X e Y); a ordem e Z, Y, X.
 fn draw_bone(
     draw: &mut dyn BlockEntityDrawContext,
     model: &Model,
@@ -721,9 +725,10 @@ fn draw_bone(
     }
     draw.translate(pivot);
     if let Some(pose) = pose {
-        draw.rotate_about([0.0, 0.0, 1.0], -pose.rotation[2], [0.0, 0.0, 0.0]);
-        draw.rotate_about([0.0, 1.0, 0.0], -pose.rotation[1], [0.0, 0.0, 0.0]);
-        draw.rotate_about([1.0, 0.0, 0.0], pose.rotation[0], [0.0, 0.0, 0.0]);
+        let signs = model.rotation_signs;
+        draw.rotate_about([0.0, 0.0, 1.0], signs[2] * pose.rotation[2], [0.0, 0.0, 0.0]);
+        draw.rotate_about([0.0, 1.0, 0.0], signs[1] * pose.rotation[1], [0.0, 0.0, 0.0]);
+        draw.rotate_about([1.0, 0.0, 0.0], signs[0] * pose.rotation[0], [0.0, 0.0, 0.0]);
         if pose.scale != [1.0, 1.0, 1.0] {
             draw.scale(pose.scale);
         }
