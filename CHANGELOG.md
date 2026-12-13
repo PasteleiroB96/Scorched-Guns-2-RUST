@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.5
+
+- Bone models and animation clips for the musket, the hand cannon and the blunderbuss, the same as the flintlock pistol got in 0.9.2 to 0.9.4. This release is data only (no Rust code changed): `gun_animations/model/<gun>.json` and `gun_animations/clip/<gun>.json` for each of the three guns, since the engine already accepts any gun that has those files. They were converted from the original geometry (`geo`) and animation files of Scorched Guns 2 1.5 with the same method as the pistol (the converter reproduces the pistol files exactly): the bones keep the original hierarchy and pivots, the cubes are the ones the item model already used (so the aim poses stay valid), and the clips `shoot`, `aim_shoot`, `draw` and `reload` carry the original keyframe values, with the same `rotation_signs` of `[-1, -1, 1]`.
+- The blunderbuss `reload` clip also animates a bone called `gun_body2` that its geometry does not have (the original ignores it), so that channel was left out.
+- The arms and the ball are still not drawn, so in the reload only the gun moves. The reload clip is stretched to each gun's reload time (musket 50 ticks, hand cannon 45, blunderbuss 100), while the original clips last about 78, 74 and 78 ticks. The doublet is next.
+
 ## 0.9.4
 
 - Fixed the direction of the bone rotations. In 0.9.3 the reload turned the pistol muzzle down and out of the screen (the clip tilts the body 80 degrees about X, which only makes sense with the muzzle up); side by side frames of the original and of this project confirmed the X sign was inverted. The signs that take the clip rotations (X, Y, Z) to the drawing are now data in the model, `rotation_signs`, defaulting to `[-1, -1, 1]` (the original format inverts X and Y and keeps Z). X was confirmed by the frames; Y and Z follow the format's rule and can be flipped in the model file if a turn goes the wrong way.
