@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.9
+
+- Bone model and animation clips for the doublet, the last gun without them: `gun_animations/model/doublet.json` and `gun_animations/clip/doublet.json`, with `shoot`, `aim_shoot`, `draw` and `reload`, converted the same way as the other guns. The cubes of the item model are the ones already used, so the aim pose stays valid. This is data only (no Rust code changed). The `gun_body` pairing that was pending turned out to be fine: the cubes are in the same order in the geometry and in the item model, and the only difference is that four cubes of `gun_body` (the ones with a 90 degree rotation on Z) already come with the rotation baked in the item model, which only made the first fit of scale and offset look wrong. Without them the fit has no error (scale 0.61343).
+- The doublet reload is now 97 ticks (4.8 s), the length of its original reload clip (4.833 s), instead of 100. In the original GIF the movement lasts 4.84 s and the ammo counter goes from 0/2 to 2/2 at the end. Checked against that GIF with a simulation of the drawing: the barrels follow the same path in every moment, with the same constant offset of the whole gun as the other guns (the rest pose of the original, higher and more to the left, which stays for 1.0).
+- The `inspect` clip of the doublet is not used yet.
+- `horizon-mod.toml` carries the new version.
+
 ## 0.9.8
 
 - The musket reload now lasts as long as in the original: 78 ticks (3.9 s) instead of 50, the length of its original reload clip (3.917 s). Side by side GIFs showed the clip playing 1.59 times too fast (2.46 s in this project against 3.90 s in the original); the movement itself matched, so only the time changed. The `reload` of `data/scguns/guns/musket.json` is now 78, and as the guns with one shot wait for the whole reload before the next shot, the time between two shots of the musket is 3.9 s as well.
