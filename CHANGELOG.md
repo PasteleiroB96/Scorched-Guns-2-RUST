@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.6
+
+- The hand cannon reload now lasts as long as in the original: 74 ticks (3.7 s) instead of 45. Side by side GIFs of the original and of this project showed the reload clip played 1.65 times too fast: the original animation is 3.708 s long and the ammo counter only changes at its end, while the clip was squeezed into the old 45 ticks. The `reload` of `data/scguns/guns/handcannon.json` is now 74, so the clip plays at its original speed. As the guns with one shot wait for the whole reload before the next shot, the time between two shots of the hand cannon is now 3.7 s as well, the same as in the original.
+- The other guns keep their times for now (musket 50 ticks, pistol 45, blunderbuss and doublet 100), and sounds, particles and the arms are still to come.
+- `horizon-mod.toml` is now part of the packages again, with the version only.
+
 ## 0.9.5
 
 - Bone models and animation clips for the musket, the hand cannon and the blunderbuss, the same as the flintlock pistol got in 0.9.2 to 0.9.4. This release is data only (no Rust code changed): `gun_animations/model/<gun>.json` and `gun_animations/clip/<gun>.json` for each of the three guns, since the engine already accepts any gun that has those files. They were converted from the original geometry (`geo`) and animation files of Scorched Guns 2 1.5 with the same method as the pistol (the converter reproduces the pistol files exactly): the bones keep the original hierarchy and pivots, the cubes are the ones the item model already used (so the aim poses stay valid), and the clips `shoot`, `aim_shoot`, `draw` and `reload` carry the original keyframe values, with the same `rotation_signs` of `[-1, -1, 1]`.
