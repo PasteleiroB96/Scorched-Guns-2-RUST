@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.8
+
+- The musket reload now lasts as long as in the original: 78 ticks (3.9 s) instead of 50, the length of its original reload clip (3.917 s). Side by side GIFs showed the clip playing 1.59 times too fast (2.46 s in this project against 3.90 s in the original); the movement itself matched, so only the time changed. The `reload` of `data/scguns/guns/musket.json` is now 78, and as the guns with one shot wait for the whole reload before the next shot, the time between two shots of the musket is 3.9 s as well.
+- The blunderbuss reload was checked against the original with a side by side GIF of this project (3.97 s against 4.0 s) and matches in time and movement. Its remaining difference, like the hand cannon and the musket, is a constant offset of the whole gun that comes from the rest pose of the original (higher and more to the left), which stays for 1.0.
+- The doublet still has no bone model and no clips: it is next.
+- `horizon-mod.toml` carries the new version.
+
 ## 0.9.7
 
 - The blunderbuss reload now lasts as long as in the original: 78 ticks (3.9 s) instead of 100, the length of its original reload clip (3.917 s), so the clip plays at its original speed instead of being stretched to 5 s. The `reload` of `data/scguns/guns/blunderbuss.json` is now 78; as the guns with one shot wait for the whole reload before the next shot, the time between two shots of the blunderbuss is 3.9 s as well.
