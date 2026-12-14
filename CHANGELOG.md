@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.7
+
+- The blunderbuss reload now lasts as long as in the original: 78 ticks (3.9 s) instead of 100, the length of its original reload clip (3.917 s), so the clip plays at its original speed instead of being stretched to 5 s. The `reload` of `data/scguns/guns/blunderbuss.json` is now 78; as the guns with one shot wait for the whole reload before the next shot, the time between two shots of the blunderbuss is 3.9 s as well.
+- The hand cannon reload was checked against the original with side by side GIFs: the duration now matches (3.73 s against 3.77 s) and, after taking out a constant offset of the whole gun (the rest pose of the original sits higher and more to the left), the barrel and the ramrod follow the same path in every frame, so the clip and the rotation signs of the model are right. The offset itself is the known rest pose difference and is kept for 1.0.
+- The musket (50 ticks) and the doublet (100) keep their times for now.
+- `horizon-mod.toml` carries the new version.
+
 ## 0.9.6
 
 - The hand cannon reload now lasts as long as in the original: 74 ticks (3.7 s) instead of 45. Side by side GIFs of the original and of this project showed the reload clip played 1.65 times too fast: the original animation is 3.708 s long and the ammo counter only changes at its end, while the clip was squeezed into the old 45 ticks. The `reload` of `data/scguns/guns/handcannon.json` is now 74, so the clip plays at its original speed. As the guns with one shot wait for the whole reload before the next shot, the time between two shots of the hand cannon is now 3.7 s as well, the same as in the original.
