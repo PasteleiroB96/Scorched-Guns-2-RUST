@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.0
+
+- The flintlock pistol reload now lasts as long as in the original: 74 ticks (3.7 s) instead of 45, the length of its original reload clip (3.708 s). Side by side GIFs showed the same problem the other guns had: the movement lasted 2.23 s in this project against 3.67 s in the original, with the same sequence of movements and no difference in the path (the simulation of the drawing matched the project GIF with no offset). The `reload` of `data/scguns/guns/flintlock_pistol.json` is now 74, and as the guns with one shot wait for the whole reload before the next shot, the time between two shots of the pistol is 3.7 s as well. All five guns now have the reload time of the original clip.
+- The five bone models (`gun_animations/model/<gun>.json`) are now written without indentation: same content, 155 KB before and 68 KB now. No Rust code changed in this release.
+- Known and still open: the cooldown of the item comes back from the start after leaving the world during a reload (the reload is dropped but its cooldown is not removed), and the polish of the code and of the assets goes on in the next releases.
+- `horizon-mod.toml` carries the new version.
+
 ## 0.9.10
 
 - The ammo ball is now drawn in the reload of all five guns. Side by side GIFs of the doublet showed only one of its two balls: the geometry has two mirrored ball cubes (`ball` and `ball2`) but the item model only had the one of `ball2`, so the `ball` bone was animated by the clip with nothing to draw. The same was true for the other four guns, whose `ball` cube was missing from their models (the doublet only showed a ball because of its `ball2`). This release adds the missing `ball` cube to the model of the pistol, the musket, the hand cannon, the blunderbuss and the doublet. It is data only (no Rust code changed): only the five `gun_animations/model/<gun>.json` files changed.
