@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.3
+
+- Audit of the whole project (nothing broken found): all 85 JSON files are valid, the versions are the same in every file, the reload time of each gun matches its clip, no clip channel points to a missing bone, no texture or model refers to a file that is missing or is left without a use, both languages have the same keys, every key of the gun data files is read by the code and the numbers of the README match the data. What it found is below.
+- The comment at the top of `src/guns.rs` was out of date: it said that every gun shoots one arrow and that the pellets would come later. It now describes the pellets of the Metralha guns (hand cannon, blunderbuss and doublet) and the one arrow of the others. Only comment lines changed, so no code changed.
+- Lossless recompression of the four textures that gain the most: `gui/blueprint.png`, `gui/blueprint_check.png`, `item/doublet.png` and `item/gun/doublet.png` (about 18 KB less). Checked pixel by pixel (same mode, size and RGBA data).
+- The `display` of the five bone models keeps only `firstperson_righthand`, the only field the engine reads (the left hand uses the same with the side flipped). The full `display` stays in the item models. The README says it.
+- `Cargo.toml` has a lean release profile (`opt-level = "s"`, `lto`, `codegen-units = 1`, `strip`) to make the binary smaller. It is optional: if the build fails or Horizon builds with its own profile, the four lines can be deleted without any effect in the game. `panic = "abort"` was left out on purpose, because the way the engine loads the mod is not known and a panic must not close the game.
+- New `.gitignore` (the repository had none): `/target/`, `/.horizon/` and system junk files.
+- `horizon-mod.toml` carries the new version.
+
 ## 0.10.2
 
 - Removed the five texture copies in `assets/scguns/textures/animated/gun/` (blunderbuss, doublet, flintlock_pistol, handcannon and musket, 27 KB). They were identical, byte for byte, to the ones in `assets/scguns/textures/item/gun/`, which are the ones the models read, and nothing in the code or in the JSON files referred to them. The folder `animated` is gone with them. These files are not in the package: they have to be deleted by hand from the project.

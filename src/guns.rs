@@ -1,7 +1,8 @@
 // As armas: o clique esquerdo com uma arma na mao principal pede um tiro ao servidor, que confere tudo (a arma
 // na mao, o intervalo e a municao), gasta a municao e dispara uma flecha. A flecha e um projetil de verdade do
-// Minecraft: o motor cuida do voo, da gravidade, da colisao e do dano. Por enquanto e 1 flecha por tiro em todas
-// as armas; as pelotas e a dispersao entram depois. A arma leva a municao carregada dentro dela (custom_data.loaded)
+// Minecraft: o motor cuida do voo, da gravidade, da colisao e do dano. As armas de Metralha (Canhao de Mao,
+// Bacamarte e Duplete) soltam varias pelotas por tiro, com o dano do tiro repartido entre elas e uma pequena
+// dispersao; as outras soltam 1 flecha. A arma leva a municao carregada dentro dela (custom_data.loaded)
 // e a tecla de recarga a enche com a do inventario. A flecha quebra blocos frageis no caminho.
 
 use crate::animation;

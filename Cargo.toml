@@ -1,8 +1,16 @@
 [package]
 name = "scguns"
-version = "0.10.2"
+version = "0.10.3"
 edition = "2021"
 publish = false
 
 [dependencies]
 horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }
+
+# Perfil de release enxuto: binario menor. Nao e preciso para o mod funcionar: se o build falhar ou o Horizon
+# compilar com outro perfil, estas linhas podem ser apagadas sem efeito no jogo.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
