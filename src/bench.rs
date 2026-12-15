@@ -3,6 +3,7 @@
 
 use mod_api::*;
 use std::sync::RwLock;
+use crate::locks::RwLockExt;
 
 const BENCH_SLOTS: usize = 12;
 const INPUTS: usize = 10;
@@ -98,12 +99,12 @@ fn compile(host: &dyn Host, def: &Def) -> Option<Recipe> {
 
 impl BenchRecipes {
     pub fn clear(&self) {
-        self.published.write().unwrap().clear();
+        self.published.write_guard().clear();
     }
 
     pub fn publish(&self, host: &dyn Host) {
         let next = DEFS.iter().filter_map(|def| compile(host, def)).collect();
-        *self.published.write().unwrap() = next;
+        *self.published.write_guard() = next;
     }
 
     // A receita que bate com os espacos agora: o resultado e quais espacos gastam um item.
@@ -114,7 +115,7 @@ impl BenchRecipes {
         let blueprint = items[BLUEPRINT].as_ref()?;
         // So se fabrica a arma da receita gravada no projeto; sem receita definida, nada se fabrica.
         let chosen = crate::blueprint::active(blueprint)?;
-        let table = self.published.read().unwrap();
+        let table = self.published.read_guard();
         let recipe = table.iter().find(|r| {
             r.id == chosen
                 && r.blueprint.test(host, blueprint)

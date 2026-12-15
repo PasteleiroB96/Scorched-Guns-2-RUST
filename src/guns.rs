@@ -11,6 +11,7 @@ use mod_api::*;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex, RwLock};
+use crate::locks::{MutexExt, RwLockExt};
 
 // Os dados de uma arma, lidos de `data/<namespace>/guns/<arma>.json` a cada recarga dos dados do mundo (um datapack
 // ou add-on acrescenta ou troca uma arma com um arquivo). O nome do arquivo e a id do item da arma: `musket.json` em
@@ -102,7 +103,7 @@ impl ServerReloadListener for Listener {
             guns.insert(key.clone(), Arc::new(read_gun(&key, &json)));
         }
         Ok(<dyn ReloadApply>::new(move || {
-            *GUNS.write().unwrap() = guns;
+            *GUNS.write_guard() = guns;
         }))
     }
 }
@@ -175,7 +176,7 @@ fn next_wait(player: u128, gun: &Gun) -> i32 {
     if gun.magazine <= 1 {
         return gun.reload;
     }
-    let mut fired = MAGAZINES.lock().unwrap();
+    let mut fired = MAGAZINES.guard();
     let count = fired.entry((player, gun.id.clone())).or_insert(0);
     *count += 1;
     if *count >= gun.magazine {
@@ -193,31 +194,30 @@ static FIRE: Mutex<Option<ToServer<VarInt>>> = Mutex::new(None);
 static RELOAD: Mutex<Option<ToServer<VarInt>>> = Mutex::new(None);
 
 pub fn keep(fire: ToServer<VarInt>) {
-    *FIRE.lock().unwrap() = Some(fire);
+    *FIRE.guard() = Some(fire);
 }
 
 // A mensagem "recuo", do servidor para o cliente: o numero e 1 se o jogador estava mirando e 0 se nao.
 static RECOIL_MSG: Mutex<Option<ToClient<VarInt>>> = Mutex::new(None);
 
 pub fn keep_recoil(recoil: ToClient<VarInt>) {
-    *RECOIL_MSG.lock().unwrap() = Some(recoil);
+    *RECOIL_MSG.guard() = Some(recoil);
 }
 
 // A mensagem "recarga comecou", do servidor para o cliente: o numero e a duracao da recarga em ticks.
 static RELOAD_MSG: Mutex<Option<ToClient<VarInt>>> = Mutex::new(None);
 
 pub fn keep_reload_start(message: ToClient<VarInt>) {
-    *RELOAD_MSG.lock().unwrap() = Some(message);
+    *RELOAD_MSG.guard() = Some(message);
 }
 
 pub fn keep_reload(reload: ToServer<VarInt>) {
-    *RELOAD.lock().unwrap() = Some(reload);
+    *RELOAD.guard() = Some(reload);
 }
 
 // A arma lida dos dados para o item na mao, se for uma delas (no servidor).
 fn gun_for(host: &dyn Host, stack: &ItemStack) -> Option<Arc<Gun>> {
-    GUNS.read()
-        .unwrap()
+    GUNS.read_guard()
         .values()
         .find(|gun| {
             Identifier::parse(&gun.id)
@@ -341,12 +341,12 @@ const AIM_RECOIL: f32 = 0.5;
 static PENDING_RELOAD: Mutex<Option<i32>> = Mutex::new(None);
 
 pub fn reloading(ticks: i32) -> Result<(), String> {
-    *PENDING_RELOAD.lock().unwrap() = Some(ticks);
+    *PENDING_RELOAD.guard() = Some(ticks);
     Ok(())
 }
 
 fn start_reload_clip(host: &dyn ClientHost) {
-    let Some(ticks) = PENDING_RELOAD.lock().unwrap().take() else {
+    let Some(ticks) = PENDING_RELOAD.guard().take() else {
         return;
     };
     if let Some(gun) = held_gun(host) {
@@ -359,7 +359,7 @@ static LAST_HELD: Mutex<Option<String>> = Mutex::new(None);
 
 fn track_held(host: &dyn ClientHost) {
     let now = held_gun(host);
-    let mut last = LAST_HELD.lock().unwrap();
+    let mut last = LAST_HELD.guard();
     if *last != now {
         if let Some(gun) = &now {
             animation::play_clip(gun, "draw", None);
@@ -373,13 +373,13 @@ fn track_held(host: &dyn ClientHost) {
 static PENDING_SHOT: Mutex<Option<bool>> = Mutex::new(None);
 
 pub fn recoiled(value: i32) -> Result<(), String> {
-    *PENDING_SHOT.lock().unwrap() = Some(value & 1 != 0);
+    *PENDING_SHOT.guard() = Some(value & 1 != 0);
     Ok(())
 }
 
 // Soma o recuo da arma ao que ja falta aplicar e comeca o coice dela na mao.
 fn start_recoil(host: &dyn ClientHost) {
-    let Some(aiming) = PENDING_SHOT.lock().unwrap().take() else {
+    let Some(aiming) = PENDING_SHOT.guard().take() else {
         return;
     };
     let Some(gun) = held_gun(host) else {
@@ -388,7 +388,7 @@ fn start_recoil(host: &dyn ClientHost) {
     let (up, side) = animation::camera_kick(&gun);
     let scale = if aiming { AIM_RECOIL } else { 1.0 };
     let drift = (random() as f32 * 2.0 - 1.0) * side * scale;
-    let mut recoil = RECOIL.lock().unwrap();
+    let mut recoil = RECOIL.guard();
     recoil.rise += up * scale;
     recoil.recover += up * scale * RECOIL_RECOVER;
     recoil.side += drift;
@@ -401,7 +401,7 @@ fn start_recoil(host: &dyn ClientHost) {
 // que sobe. No Minecraft o angulo vertical negativo e olhar para cima.
 fn apply_recoil(host: &mut dyn ClientHost) {
     let (pitch_by, yaw_by) = {
-        let mut recoil = RECOIL.lock().unwrap();
+        let mut recoil = RECOIL.guard();
         let mut pitch = 0.0_f32;
         if recoil.rise > RECOIL_SNAP {
             let step = recoil.rise * RECOIL_CLIMB;
@@ -547,7 +547,7 @@ pub fn attack_key(
     }
     if event.attempt == InteractionAttempt::Press {
         let aim = i32::from(aiming(host).is_some());
-        if let Some(token) = FIRE.lock().unwrap().as_ref() {
+        if let Some(token) = FIRE.guard().as_ref() {
             let _ = token.send(host, &VarInt(aim));
         }
     }
@@ -567,7 +567,7 @@ pub fn client_tick(host: &mut dyn ClientHost) {
     start_recoil(host);
     apply_recoil(host);
     if host.consume_click(MOD_ID, RELOAD_KEY) && held_gun(host).is_some() {
-        if let Some(token) = RELOAD.lock().unwrap().as_ref() {
+        if let Some(token) = RELOAD.guard().as_ref() {
             let _ = token.send(host, &VarInt(0));
         }
     }
@@ -581,7 +581,7 @@ pub fn fire(aim: i32, cx: &mut dyn IPayloadContext) -> Result<(), String> {
     let shot = shoot(host, player, aiming);
     // O tiro saiu: avisa o atirador para o cliente dele dar o recuo da camera (e se estava mirando).
     if shot {
-        if let Some(token) = RECOIL_MSG.lock().unwrap().as_ref() {
+        if let Some(token) = RECOIL_MSG.guard().as_ref() {
             let _ = token.reply(cx, &VarInt(i32::from(aiming)));
         }
     }
@@ -743,7 +743,7 @@ fn fire_arrow(
     let _ = projectile.set_owner(host, Some(owner));
     let _ = projectile.set_base_damage(host, damage / gun.speed);
     let _ = projectile.set_pickup(host, ArrowPickup::Disallowed);
-    BULLETS.lock().unwrap().push(Bullet {
+    BULLETS.guard().push(Bullet {
         id,
         dimension: dimension.to_string(),
         gun: gun.clone(),
@@ -797,7 +797,7 @@ fn normalize(v: [f64; 3]) -> [f64; 3] {
 static RANDOM: Mutex<u64> = Mutex::new(0);
 
 fn random() -> f64 {
-    let mut state = RANDOM.lock().unwrap();
+    let mut state = RANDOM.guard();
     if *state == 0 {
         *state = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -820,7 +820,7 @@ pub fn reload(cx: &mut dyn IPayloadContext) -> Result<(), String> {
     let started = start_reload(host, player);
     // A recarga comecou: avisa o jogador (e quanto ela leva) para o cliente tocar a animacao.
     if let Some(ticks) = started {
-        if let Some(token) = RELOAD_MSG.lock().unwrap().as_ref() {
+        if let Some(token) = RELOAD_MSG.guard().as_ref() {
             let _ = token.reply(cx, &VarInt(ticks));
         }
     }
@@ -853,7 +853,7 @@ fn start_reload(host: &mut dyn ServerHost, player: PlayerRef) -> Option<i32> {
         sound(host, player, "minecraft:block.dispenser.fail", 0.6, 1.4);
         return None;
     }
-    RELOADS.lock().unwrap().push(Reload {
+    RELOADS.guard().push(Reload {
         player: player.uuid(),
         gun: gun.clone(),
         slot,
@@ -866,12 +866,12 @@ fn start_reload(host: &mut dyn ServerHost, player: PlayerRef) -> Option<i32> {
 
 // O tick das recargas em andamento.
 fn tick_reloads(host: &mut dyn ServerHost) {
-    let mut reloads = std::mem::take(&mut *RELOADS.lock().unwrap());
+    let mut reloads = std::mem::take(&mut *RELOADS.guard());
     if reloads.is_empty() {
         return;
     }
     reloads.retain_mut(|reload| reload_step(host, reload));
-    RELOADS.lock().unwrap().extend(reloads);
+    RELOADS.guard().extend(reloads);
 }
 
 // Um tick de recarga. Devolve se ela continua: nao quando o jogador saiu, trocou de arma ou de espaco, ou ela
@@ -932,12 +932,12 @@ pub fn server_tick(host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
         return;
     }
     tick_reloads(host);
-    let mut bullets = std::mem::take(&mut *BULLETS.lock().unwrap());
+    let mut bullets = std::mem::take(&mut *BULLETS.guard());
     if bullets.is_empty() {
         return;
     }
     bullets.retain_mut(|bullet| follow(host, bullet));
-    BULLETS.lock().unwrap().extend(bullets);
+    BULLETS.guard().extend(bullets);
 }
 
 // Confere o que a flecha percorreu neste tick. Devolve se continua sendo acompanhada: nao quando ela some,
@@ -1042,7 +1042,7 @@ pub fn impact(host: &mut dyn ServerHost, event: &mut ProjectileImpactEvent<'_>) 
         return Flow::Continue;
     };
     let (gun, origin, damage, already) = {
-        let mut bullets = BULLETS.lock().unwrap();
+        let mut bullets = BULLETS.guard();
         let Some(bullet) = bullets.iter_mut().find(|bullet| bullet.id == event.projectile) else {
             return Flow::Continue;
         };

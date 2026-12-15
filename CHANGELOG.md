@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.4
+
+- The locks no longer stop the mod when something fails somewhere else. The 57 places that did `lock().unwrap()`, `read().unwrap()` or `write().unwrap()` on the shared state (bullets, reloads, recoil, magazines, clips, models, the blueprint screen and the bench table) now call `guard()`, `read_guard()` or `write_guard()`, from the new small module `src/locks.rs`. A `Mutex` or `RwLock` is "poisoned" when a thread panics while holding it, and from then on every `unwrap()` on it panics too, so one failure could spread to the whole mod. The new calls use the data anyway (what is kept in these locks is simple: lists, counters, key and aim states), and the use is the same as before. Nothing else changed in the code: the files touched are `animation.rs`, `guns.rs`, `bench.rs`, `blueprint_screen.rs` and the module line in `lib.rs`.
+- How it was checked: with the whitespace taken out, each touched file is equal to the old one once the new calls are turned back into the old ones; the syntax of each file was checked with rustfmt; and `locks.rs` was compiled with warnings denied and tested with all the ways the project uses a lock, including a poisoned one (it keeps working). The whole project was not compiled, because the SDK is not available where this was done, so the first build is the real test.
+
 ## 0.10.3
 
 - Audit of the whole project (nothing broken found): all 85 JSON files are valid, the versions are the same in every file, the reload time of each gun matches its clip, no clip channel points to a missing bone, no texture or model refers to a file that is missing or is left without a use, both languages have the same keys, every key of the gun data files is read by the code and the numbers of the README match the data. What it found is below.
@@ -8,7 +13,6 @@
 - The `display` of the five bone models keeps only `firstperson_righthand`, the only field the engine reads (the left hand uses the same with the side flipped). The full `display` stays in the item models. The README says it.
 - `Cargo.toml` has a lean release profile (`opt-level = "s"`, `lto`, `codegen-units = 1`, `strip`) to make the binary smaller. It is optional: if the build fails or Horizon builds with its own profile, the four lines can be deleted without any effect in the game. `panic = "abort"` was left out on purpose, because the way the engine loads the mod is not known and a panic must not close the game.
 - New `.gitignore` (the repository had none): `/target/`, `/.horizon/` and system junk files.
-- `horizon-mod.toml` carries the new version.
 
 ## 0.10.2
 
@@ -23,48 +27,41 @@
 - The doublet now fires one barrel per click. Before, a click released 18 pellets at once, which looked like both barrels firing together, while the idea of the gun is two barrels with one ball each and one shot at a time, as in the original. The `pellets` of `data/scguns/guns/doublet.json` goes from 18 to 9, so each click throws the pellets of one barrel and two clicks throw the 18 of before. The damage of a click does not change: the total damage of a shot (16, the one the original shows) is shared between the pellets, so each pellet now does 16 / 9 instead of 16 / 18. The spread (6 degrees), the time between the two shots (16 ticks) and the reload (97 ticks) are the same, and the hand cannon and the blunderbuss are not touched.
 - The code of the click was checked and was already right: the client sends one request per press (holding the button does not repeat) and the server makes one shot per request and uses one loaded ball, so the doublet goes from 2/2 to 1/2. No Rust code changed in this release.
 - Still open: the cooldown of the item comes back from the start after leaving the world during a reload.
-- `horizon-mod.toml` carries the new version.
 
 ## 0.10.0
 
 - The flintlock pistol reload now lasts as long as in the original: 74 ticks (3.7 s) instead of 45, the length of its original reload clip (3.708 s). Side by side GIFs showed the same problem the other guns had: the movement lasted 2.23 s in this project against 3.67 s in the original, with the same sequence of movements and no difference in the path (the simulation of the drawing matched the project GIF with no offset). The `reload` of `data/scguns/guns/flintlock_pistol.json` is now 74, and as the guns with one shot wait for the whole reload before the next shot, the time between two shots of the pistol is 3.7 s as well. All five guns now have the reload time of the original clip.
 - The five bone models (`gun_animations/model/<gun>.json`) are now written without indentation: same content, 155 KB before and 68 KB now. No Rust code changed in this release.
 - Known and still open: the cooldown of the item comes back from the start after leaving the world during a reload (the reload is dropped but its cooldown is not removed), and the polish of the code and of the assets goes on in the next releases.
-- `horizon-mod.toml` carries the new version.
 
 ## 0.9.10
 
 - The ammo ball is now drawn in the reload of all five guns. Side by side GIFs of the doublet showed only one of its two balls: the geometry has two mirrored ball cubes (`ball` and `ball2`) but the item model only had the one of `ball2`, so the `ball` bone was animated by the clip with nothing to draw. The same was true for the other four guns, whose `ball` cube was missing from their models (the doublet only showed a ball because of its `ball2`). This release adds the missing `ball` cube to the model of the pistol, the musket, the hand cannon, the blunderbuss and the doublet. It is data only (no Rust code changed): only the five `gun_animations/model/<gun>.json` files changed.
 - The cube is converted from the original geometry with the same method as the rest. For every gun the conversion was first checked by rebuilding cubes that were already in the model (the ramrod and the hammer of each gun, and the `ball2` of the doublet), which came out with the same position, rotation and texture faces. In this check the rotation of a cube about X comes with the opposite sign of the geometry and the rotation about Z keeps it, as in the clips.
 - At rest the ball stays hidden: in every gun the ball cube is completely inside the body of the gun (the original idle animation does not touch it either), and the clips of shoot, aim and draw do not move it. In the reload it appears at the muzzle, where the original hand holds it; the arms are still not drawn, so it will be seen without the hand for now.
-- `horizon-mod.toml` carries the new version.
 
 ## 0.9.9
 
 - Bone model and animation clips for the doublet, the last gun without them: `gun_animations/model/doublet.json` and `gun_animations/clip/doublet.json`, with `shoot`, `aim_shoot`, `draw` and `reload`, converted the same way as the other guns. The cubes of the item model are the ones already used, so the aim pose stays valid. This is data only (no Rust code changed). The `gun_body` pairing that was pending turned out to be fine: the cubes are in the same order in the geometry and in the item model, and the only difference is that four cubes of `gun_body` (the ones with a 90 degree rotation on Z) already come with the rotation baked in the item model, which only made the first fit of scale and offset look wrong. Without them the fit has no error (scale 0.61343).
 - The doublet reload is now 97 ticks (4.8 s), the length of its original reload clip (4.833 s), instead of 100. In the original GIF the movement lasts 4.84 s and the ammo counter goes from 0/2 to 2/2 at the end. Checked against that GIF with a simulation of the drawing: the barrels follow the same path in every moment, with the same constant offset of the whole gun as the other guns (the rest pose of the original, higher and more to the left, which stays for 1.0).
 - The `inspect` clip of the doublet is not used yet.
-- `horizon-mod.toml` carries the new version.
 
 ## 0.9.8
 
 - The musket reload now lasts as long as in the original: 78 ticks (3.9 s) instead of 50, the length of its original reload clip (3.917 s). Side by side GIFs showed the clip playing 1.59 times too fast (2.46 s in this project against 3.90 s in the original); the movement itself matched, so only the time changed. The `reload` of `data/scguns/guns/musket.json` is now 78, and as the guns with one shot wait for the whole reload before the next shot, the time between two shots of the musket is 3.9 s as well.
 - The blunderbuss reload was checked against the original with a side by side GIF of this project (3.97 s against 4.0 s) and matches in time and movement. Its remaining difference, like the hand cannon and the musket, is a constant offset of the whole gun that comes from the rest pose of the original (higher and more to the left), which stays for 1.0.
 - The doublet still has no bone model and no clips: it is next.
-- `horizon-mod.toml` carries the new version.
 
 ## 0.9.7
 
 - The blunderbuss reload now lasts as long as in the original: 78 ticks (3.9 s) instead of 100, the length of its original reload clip (3.917 s), so the clip plays at its original speed instead of being stretched to 5 s. The `reload` of `data/scguns/guns/blunderbuss.json` is now 78; as the guns with one shot wait for the whole reload before the next shot, the time between two shots of the blunderbuss is 3.9 s as well.
 - The hand cannon reload was checked against the original with side by side GIFs: the duration now matches (3.73 s against 3.77 s) and, after taking out a constant offset of the whole gun (the rest pose of the original sits higher and more to the left), the barrel and the ramrod follow the same path in every frame, so the clip and the rotation signs of the model are right. The offset itself is the known rest pose difference and is kept for 1.0.
 - The musket (50 ticks) and the doublet (100) keep their times for now.
-- `horizon-mod.toml` carries the new version.
 
 ## 0.9.6
 
 - The hand cannon reload now lasts as long as in the original: 74 ticks (3.7 s) instead of 45. Side by side GIFs of the original and of this project showed the reload clip played 1.65 times too fast: the original animation is 3.708 s long and the ammo counter only changes at its end, while the clip was squeezed into the old 45 ticks. The `reload` of `data/scguns/guns/handcannon.json` is now 74, so the clip plays at its original speed. As the guns with one shot wait for the whole reload before the next shot, the time between two shots of the hand cannon is now 3.7 s as well, the same as in the original.
 - The other guns keep their times for now (musket 50 ticks, pistol 45, blunderbuss and doublet 100), and sounds, particles and the arms are still to come.
-- `horizon-mod.toml` is now part of the packages again, with the version only.
 
 ## 0.9.5
 

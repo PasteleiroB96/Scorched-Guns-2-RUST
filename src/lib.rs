@@ -6,6 +6,7 @@ mod bench;
 mod blueprint;
 mod blueprint_screen;
 mod guns;
+mod locks;
 
 use mod_api::*;
 

@@ -12,6 +12,7 @@ use mod_api::*;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex, RwLock};
+use crate::locks::{MutexExt, RwLockExt};
 
 // A pasta de assets lida, e as subpastas de cada tipo.
 const DIRECTORY: &str = "gun_animations";
@@ -205,8 +206,8 @@ fn now(partial: f32) -> f32 {
 // A id da primeira arma que as animacoes conhecem e para a qual `matches` diz que sim (a arma e conhecida no cliente
 // pelos arquivos de animacao: `aim/` ou `shot/`).
 pub fn find_gun(matches: impl Fn(&str) -> bool) -> Option<String> {
-    let aims = AIMS.read().unwrap();
-    let shots = SHOTS.read().unwrap();
+    let aims = AIMS.read_guard();
+    let shots = SHOTS.read_guard();
     let found = aims
         .keys()
         .chain(shots.keys())
@@ -217,8 +218,7 @@ pub fn find_gun(matches: impl Fn(&str) -> bool) -> Option<String> {
 
 // O quanto o campo de visao fecha ao mirar com a arma.
 pub fn zoom(gun: &str) -> f32 {
-    AIMS.read()
-        .unwrap()
+    AIMS.read_guard()
         .get(gun)
         .map_or(DEFAULT_AIM.zoom, |aim| aim.zoom)
 }
@@ -226,8 +226,7 @@ pub fn zoom(gun: &str) -> f32 {
 // O recuo da camera da arma a cada tiro: (quanto sobe, desvio maximo para o lado), em graus.
 pub fn camera_kick(gun: &str) -> (f32, f32) {
     let shot = SHOTS
-        .read()
-        .unwrap()
+        .read_guard()
         .get(gun)
         .copied()
         .unwrap_or(DEFAULT_SHOT);
@@ -242,12 +241,11 @@ pub fn play_shot(gun: &str, scale: f32, aiming: bool) {
         return;
     }
     let shot = SHOTS
-        .read()
-        .unwrap()
+        .read_guard()
         .get(gun)
         .copied()
         .unwrap_or(DEFAULT_SHOT);
-    *PLAYING.lock().unwrap() = Some(Playing {
+    *PLAYING.guard() = Some(Playing {
         shot,
         start: TICKS.load(AtomicOrdering::Relaxed),
         scale,
@@ -274,7 +272,7 @@ fn shot_curve(ticks: f32, rise: f32, fall: f32) -> f32 {
 // quadro: `enter` ticks para ir a 1 enquanto se mira, `exit` ticks para voltar a 0 depois. Um intervalo longo sem
 // quadros (a arma saiu da mao) recomeca do zero.
 fn aim_amount(aim: &Aim, aiming: bool, at: f32) -> f32 {
-    let mut state = AIM_STATE.lock().unwrap();
+    let mut state = AIM_STATE.guard();
     let mut elapsed = at - state.at;
     if elapsed > 20.0 {
         state.amount = 0.0;
@@ -294,11 +292,11 @@ fn aim_amount(aim: &Aim, aiming: bool, at: f32) -> f32 {
 // O item da outra mao desce da tela enquanto se mira e sobe ao sair da mira, junto com a arma (o mesmo progresso).
 // Chamado a cada quadro para a mao secundaria quando a mao principal tem a arma.
 pub fn offhand(gun: &str, translation: &mut [f32; 3]) {
-    let aim = AIMS.read().unwrap().get(gun).copied().unwrap_or(DEFAULT_AIM);
+    let aim = AIMS.read_guard().get(gun).copied().unwrap_or(DEFAULT_AIM);
     if aim.offhand_drop <= 0.0 {
         return;
     }
-    let amount = AIM_STATE.lock().unwrap().amount;
+    let amount = AIM_STATE.guard().amount;
     translation[1] -= aim.offhand_drop * amount * amount * (3.0 - 2.0 * amount);
 }
 
@@ -313,7 +311,7 @@ pub fn apply(
     rotation: &mut [f32; 3],
 ) {
     let at = now(partial);
-    let aim = AIMS.read().unwrap().get(gun).copied().unwrap_or(DEFAULT_AIM);
+    let aim = AIMS.read_guard().get(gun).copied().unwrap_or(DEFAULT_AIM);
     let held = aim_amount(&aim, aiming, at);
     if held > 0.0 {
         let side = if left_handed { HAND_SIDE } else { -HAND_SIDE };
@@ -330,7 +328,7 @@ pub fn apply(
         translation[0] -= BOB_CANCEL * bob[0] * held;
         translation[1] -= BOB_CANCEL * bob[1] * held;
     }
-    let Some(playing) = *PLAYING.lock().unwrap() else {
+    let Some(playing) = *PLAYING.guard() else {
         return;
     };
     let ticks = TICKS
@@ -391,7 +389,7 @@ fn read_aim(json: &Value) -> Aim {
 // Comeca um clipe da arma. `ticks` e a duracao que ele deve ter (a recarga, por exemplo, dura o que a arma leva para
 // recarregar); sem ele toca na velocidade do original. Devolve se a arma tem o clipe.
 pub fn play_clip(gun: &str, name: &str, ticks: Option<f32>) -> bool {
-    let clips = CLIPS.read().unwrap();
+    let clips = CLIPS.read_guard();
     let Some(clip) = clips.get(gun).and_then(|clips| clips.get(name)) else {
         return false;
     };
@@ -399,7 +397,7 @@ pub fn play_clip(gun: &str, name: &str, ticks: Option<f32>) -> bool {
         Some(ticks) if ticks > 0.0 => clip.length / (ticks / 20.0),
         _ => 1.0,
     };
-    *CLIP_PLAY.lock().unwrap() = Some(ClipPlay {
+    *CLIP_PLAY.guard() = Some(ClipPlay {
         gun: gun.to_string(),
         name: name.to_string(),
         start: TICKS.load(AtomicOrdering::Relaxed) as f32,
@@ -455,18 +453,18 @@ fn sample(keys: &[Key], time: f32, default: [f32; 3]) -> [f32; 3] {
 // As poses dos ossos no clipe em curso, por nome do osso (vazio se nao ha clipe desta arma tocando).
 fn current_poses(gun: &str, partial: f32) -> BTreeMap<String, BonePose> {
     let mut poses = BTreeMap::new();
-    let play = match CLIP_PLAY.lock().unwrap().as_ref() {
+    let play = match CLIP_PLAY.guard().as_ref() {
         Some(play) if play.gun == gun => play.clone(),
         _ => return poses,
     };
     let seconds = (now(partial) - play.start).max(0.0) / 20.0 * play.speed;
-    let clips = CLIPS.read().unwrap();
+    let clips = CLIPS.read_guard();
     let Some(clip) = clips.get(gun).and_then(|clips| clips.get(&play.name)) else {
         return poses;
     };
     if seconds >= clip.length {
         // O clipe acabou: o osso volta ao repouso.
-        *CLIP_PLAY.lock().unwrap() = None;
+        *CLIP_PLAY.guard() = None;
         return poses;
     }
     for (bone, tracks) in &clip.bones {
@@ -659,7 +657,7 @@ fn read_model(json: &Value) -> Option<Model> {
 
 // Se a arma tem um modelo para desenhar a mao com caixas (um arquivo em `model/`).
 pub fn has_model(gun: &str) -> bool {
-    MODELS.read().unwrap().contains_key(gun)
+    MODELS.read_guard().contains_key(gun)
 }
 
 // Desenha a arma em primeira pessoa com caixas, no lugar do desenho do jogo. `translation` e `rotation` sao a pose da
@@ -676,7 +674,7 @@ pub fn draw_model(
     equip: f32,
     partial: f32,
 ) -> bool {
-    let models = MODELS.read().unwrap();
+    let models = MODELS.read_guard();
     let Some(model) = models.get(gun) else {
         return false;
     };
@@ -816,10 +814,10 @@ impl ClientReloadListener for Listener {
             }
         }
         Ok(<dyn ReloadApply>::new(move || {
-            *SHOTS.write().unwrap() = shots;
-            *AIMS.write().unwrap() = aims;
-            *MODELS.write().unwrap() = models;
-            *CLIPS.write().unwrap() = clips;
+            *SHOTS.write_guard() = shots;
+            *AIMS.write_guard() = aims;
+            *MODELS.write_guard() = models;
+            *CLIPS.write_guard() = clips;
         }))
     }
 }

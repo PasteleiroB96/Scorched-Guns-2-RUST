@@ -6,6 +6,7 @@
 use crate::bench;
 use mod_api::*;
 use std::sync::Mutex;
+use crate::locks::MutexExt;
 
 const MOD_ID: &str = "scguns";
 const PAPER: &str = "scguns:gui/blueprint";
@@ -72,7 +73,7 @@ static STATE: Mutex<State> = Mutex::new(State {
 static SET_RECIPE: Mutex<Option<ToServer<VarInt>>> = Mutex::new(None);
 
 pub fn keep(token: ToServer<VarInt>) {
-    *SET_RECIPE.lock().unwrap() = Some(token);
+    *SET_RECIPE.guard() = Some(token);
 }
 
 fn inside(point: [f32; 2], rect: [f32; 4]) -> bool {
@@ -117,7 +118,7 @@ fn page_turn(host: &dyn ClientHost) {
 // Abre a tela na pagina da receita que o Projeto ja guarda (ou na primeira).
 pub fn open(host: &mut dyn ClientHost, page: usize, set: Option<usize>) {
     {
-        let mut state = STATE.lock().unwrap();
+        let mut state = STATE.guard();
         state.page = page;
         state.set = set;
         state.send = None;
@@ -155,7 +156,7 @@ pub fn draw(host: &dyn ClientHost, event: &mut ScreenRenderPostEvent<'_>) {
     let [width, height] = event.draw.size();
     let layout = Layout::new(width, height);
     let (page, set) = {
-        let mut state = STATE.lock().unwrap();
+        let mut state = STATE.guard();
         state.layout = Some(layout);
         (state.page.min(bench::defs().len() - 1), state.set)
     };
@@ -276,7 +277,7 @@ pub fn pressed(host: &dyn ClientHost, event: &mut ScreenMouseButtonPressedPreEve
     if event.button == 0 {
         let mouse = event.screen.mouse;
         let count = bench::defs().len();
-        let mut state = STATE.lock().unwrap();
+        let mut state = STATE.guard();
         if let Some(layout) = state.layout {
             if inside(mouse, layout.prev) {
                 state.page = (state.page + count - 1) % count;
@@ -302,11 +303,11 @@ pub fn pressed(host: &dyn ClientHost, event: &mut ScreenMouseButtonPressedPreEve
 // "Concluido" acontecem aqui, no relogio do cliente.
 pub fn tick(host: &mut dyn ClientHost) {
     let (close, send) = {
-        let mut state = STATE.lock().unwrap();
+        let mut state = STATE.guard();
         (std::mem::take(&mut state.close), state.send.take())
     };
     if let Some(page) = send {
-        if let Some(token) = SET_RECIPE.lock().unwrap().as_ref() {
+        if let Some(token) = SET_RECIPE.guard().as_ref() {
             let _ = token.send(host, &VarInt(page as i32));
         }
     }
