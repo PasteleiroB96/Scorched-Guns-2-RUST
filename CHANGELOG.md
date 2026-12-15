@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.1
+
+- The doublet now fires one barrel per click. Before, a click released 18 pellets at once, which looked like both barrels firing together, while the idea of the gun is two barrels with one ball each and one shot at a time, as in the original. The `pellets` of `data/scguns/guns/doublet.json` goes from 18 to 9, so each click throws the pellets of one barrel and two clicks throw the 18 of before. The damage of a click does not change: the total damage of a shot (16, the one the original shows) is shared between the pellets, so each pellet now does 16 / 9 instead of 16 / 18. The spread (6 degrees), the time between the two shots (16 ticks) and the reload (97 ticks) are the same, and the hand cannon and the blunderbuss are not touched.
+- The code of the click was checked and was already right: the client sends one request per press (holding the button does not repeat) and the server makes one shot per request and uses one loaded ball, so the doublet goes from 2/2 to 1/2. No Rust code changed in this release.
+- Still open: the cooldown of the item comes back from the start after leaving the world during a reload.
+- `horizon-mod.toml` carries the new version.
+
 ## 0.10.0
 
 - The flintlock pistol reload now lasts as long as in the original: 74 ticks (3.7 s) instead of 45, the length of its original reload clip (3.708 s). Side by side GIFs showed the same problem the other guns had: the movement lasted 2.23 s in this project against 3.67 s in the original, with the same sequence of movements and no difference in the path (the simulation of the drawing matched the project GIF with no offset). The `reload` of `data/scguns/guns/flintlock_pistol.json` is now 74, and as the guns with one shot wait for the whole reload before the next shot, the time between two shots of the pistol is 3.7 s as well. All five guns now have the reload time of the original clip.
