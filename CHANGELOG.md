@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.2
+
+- Removed the five texture copies in `assets/scguns/textures/animated/gun/` (blunderbuss, doublet, flintlock_pistol, handcannon and musket, 27 KB). They were identical, byte for byte, to the ones in `assets/scguns/textures/item/gun/`, which are the ones the models read, and nothing in the code or in the JSON files referred to them. The folder `animated` is gone with them. These files are not in the package: they have to be deleted by hand from the project.
+- Texts of `horizon-mod.toml` updated: the comment of the first line and the `description` still said that the guns had no shot, and now they say that the five guns of the Antique level shoot, reload and animate. Nothing else of the file changed but the version.
+- The README now says why the generic recoil exists. It is the fallback for a gun without a shot clip, in `gun_animations/shot/<gun>.json`, and it is kept on purpose: whoever makes a new gun can test it before making its clips, without the lack of recoil looking like broken code. It was looked at for removal in this polish and stays.
+- Checked in this polish and left as it is: the code has no dead code worth removing (no `allow`, no TODO, no debug prints; the functions seen once are the callbacks the engine calls), and the `shot/` files are still used by the camera recoil and to find the guns. No Rust code changed in this release.
+- Known and left aside: the cooldown of the item comes back from the start after leaving the world during a reload. Planned for 1.0: the reload animation of the doublet shows two balls even when only one is in the inventory.
+
 ## 0.10.1
 
 - The doublet now fires one barrel per click. Before, a click released 18 pellets at once, which looked like both barrels firing together, while the idea of the gun is two barrels with one ball each and one shot at a time, as in the original. The `pellets` of `data/scguns/guns/doublet.json` goes from 18 to 9, so each click throws the pellets of one barrel and two clicks throw the 18 of before. The damage of a click does not change: the total damage of a shot (16, the one the original shows) is shared between the pellets, so each pellet now does 16 / 9 instead of 16 / 18. The spread (6 degrees), the time between the two shots (16 ticks) and the reload (97 ticks) are the same, and the hand cannon and the blunderbuss are not touched.
