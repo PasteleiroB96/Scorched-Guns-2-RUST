@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.10
+
+- The ammo ball is now drawn in the reload of all five guns. Side by side GIFs of the doublet showed only one of its two balls: the geometry has two mirrored ball cubes (`ball` and `ball2`) but the item model only had the one of `ball2`, so the `ball` bone was animated by the clip with nothing to draw. The same was true for the other four guns, whose `ball` cube was missing from their models (the doublet only showed a ball because of its `ball2`). This release adds the missing `ball` cube to the model of the pistol, the musket, the hand cannon, the blunderbuss and the doublet. It is data only (no Rust code changed): only the five `gun_animations/model/<gun>.json` files changed.
+- The cube is converted from the original geometry with the same method as the rest. For every gun the conversion was first checked by rebuilding cubes that were already in the model (the ramrod and the hammer of each gun, and the `ball2` of the doublet), which came out with the same position, rotation and texture faces. In this check the rotation of a cube about X comes with the opposite sign of the geometry and the rotation about Z keeps it, as in the clips.
+- At rest the ball stays hidden: in every gun the ball cube is completely inside the body of the gun (the original idle animation does not touch it either), and the clips of shoot, aim and draw do not move it. In the reload it appears at the muzzle, where the original hand holds it; the arms are still not drawn, so it will be seen without the hand for now.
+- `horizon-mod.toml` carries the new version.
+
 ## 0.9.9
 
 - Bone model and animation clips for the doublet, the last gun without them: `gun_animations/model/doublet.json` and `gun_animations/clip/doublet.json`, with `shoot`, `aim_shoot`, `draw` and `reload`, converted the same way as the other guns. The cubes of the item model are the ones already used, so the aim pose stays valid. This is data only (no Rust code changed). The `gun_body` pairing that was pending turned out to be fine: the cubes are in the same order in the geometry and in the item model, and the only difference is that four cubes of `gun_body` (the ones with a 90 degree rotation on Z) already come with the rotation baked in the item model, which only made the first fit of scale and offset look wrong. Without them the fit has no error (scale 0.61343).
