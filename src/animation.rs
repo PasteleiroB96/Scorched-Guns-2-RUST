@@ -37,7 +37,9 @@ struct Shot {
 // ([direita, cima, perto de voce]; [0, 0, 0] poe a arma exatamente no centro), a rotacao nesse ponto, os ticks que
 // ela leva para chegar (`enter`) e para sair (`exit`) e quantos blocos o item da outra mao desce enquanto se mira
 // (`offhand_drop`; 0 deixa a outra mao como esta, para as armas que o personagem segura com as duas maos), e o
-// quanto o campo de visao fecha ao mirar (`zoom`; 1 nao muda nada, menos que isso aproxima a imagem).
+// quanto o campo de visao fecha ao mirar (`zoom`; 1 nao muda nada, menos que isso aproxima a imagem). `hold` e a pose
+// de repouso: quanto a arma fica deslocada da posicao padrao da mao do jogo quando nao se mira ([direita, cima, perto
+// de voce], em blocos); some aos poucos enquanto se mira, porque a mira ja termina onde foi calibrada.
 #[derive(Clone, Copy)]
 struct Aim {
     position: [f32; 3],
@@ -46,6 +48,7 @@ struct Aim {
     rotation: [f32; 3],
     enter: f32,
     exit: f32,
+    hold: [f32; 3],
 }
 
 // As animacoes de uma arma sem arquivo.
@@ -65,6 +68,7 @@ const DEFAULT_AIM: Aim = Aim {
     rotation: [0.0, 0.0, 0.0],
     enter: 4.0,
     exit: 3.0,
+    hold: [-0.29, 0.25, 0.14],
 };
 
 // O modelo de uma arma para desenhar a mao com caixas: ossos (em hierarquia) com as caixas, que sao os elementos de um
@@ -300,6 +304,22 @@ pub fn offhand(gun: &str, translation: &mut [f32; 3]) {
     translation[1] -= aim.offhand_drop * amount * amount * (3.0 - 2.0 * amount);
 }
 
+// A pose de repouso da arma com modelo em ossos: o quanto ela fica deslocada da posicao padrao da mao (`hold` do
+// `aim/<arma>.json`; sem o campo vale o padrao, medido no original). O deslocamento some junto com o progresso da
+// mira, e com a mira cheia a arma termina onde a mira foi calibrada. Chamado a cada quadro depois do `apply`, que
+// e quem avanca a mira. Com a mao esquerda o lado vira.
+pub fn hold(gun: &str, left_handed: bool) -> [f32; 3] {
+    let aim = AIMS.read_guard().get(gun).copied().unwrap_or(DEFAULT_AIM);
+    let amount = AIM_STATE.guard().amount;
+    let free = 1.0 - amount * amount * (3.0 - 2.0 * amount);
+    let side = if left_handed { -1.0 } else { 1.0 };
+    [
+        aim.hold[0] * side * free,
+        aim.hold[1] * free,
+        aim.hold[2] * free,
+    ]
+}
+
 // Soma a mira e o coice a pose da mao neste quadro. `partial` e a fracao do tick ja passada.
 pub fn apply(
     gun: &str,
@@ -383,6 +403,7 @@ fn read_aim(json: &Value) -> Aim {
         zoom: read_number(json, "zoom", DEFAULT_AIM.zoom),
         enter: read_number(json, "enter", DEFAULT_AIM.enter),
         exit: read_number(json, "exit", DEFAULT_AIM.exit),
+        hold: read_triple(json, "hold", DEFAULT_AIM.hold),
     }
 }
 

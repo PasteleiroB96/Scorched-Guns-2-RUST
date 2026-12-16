@@ -2,7 +2,7 @@
 
 Port do **Scorched Guns 2** (Ribs498 e equipe) para o **Horizon** (Minecraft Rust Edition, Minecraft 26.3).
 
-**Versão 0.10.4 — nível Antigo, com disparo, recarga e física dos tiros.**
+**Versão 0.11.0 — nível Antigo, com disparo, recarga e física dos tiros.**
 
 ## O que já funciona
 
@@ -80,7 +80,7 @@ Os números de cada arma não estão mais no código: ficam em arquivos JSON. Um
 `ammo` é o item de munição; `damage` o dano total do tiro (dividido entre as pelotas); `wear` a durabilidade gasta por tiro; `rate` o intervalo entre tiros do mesmo carregador, `magazine` quantos tiros ele leva e `reload` o tempo da recarga (tudo em ticks); `pellets` quantas flechas saem e `spread` o cone delas em graus; `speed` a velocidade da bala (blocos por tick) e `life` quanto ela dura (ticks); `falloff` é a queda do dano com a distância (inteiro até `start` blocos, cai em curva até `end`, onde fica com `min` do dano; sem ele não há queda).
 
 **Cliente** — `assets/<namespace>/gun_animations/` (resource packs podem trocar). A arma só é reconhecida no cliente se tiver `aim/<arma>.json` ou `shot/<arma>.json`:
-- `aim/<arma>.json`: `position`, `rotation`, `enter`, `exit`, `offhand_drop` e `zoom` (quanto o campo de visão fecha ao mirar; 1 não muda nada).
+- `aim/<arma>.json`: `position`, `rotation`, `enter`, `exit`, `offhand_drop`, `zoom` (quanto o campo de visão fecha ao mirar; 1 não muda nada) e `hold` (a pose de repouso: o quanto a arma com modelo em ossos fica deslocada da posição padrão da mão quando não se mira, em blocos [direita, cima, perto de você]; some enquanto se mira, com a mão esquerda o lado vira, e sem o campo vale [-0,29, 0,25, 0,14], medido no original).
 - `shot/<arma>.json`: `translation`, `rotation`, `rise`, `fall` (o coice da arma na mão) e `camera_up` e `camera_side` (o recuo da câmera, em graus).
 
 **Modelo em ossos e animações** (Pistola de Pederneira, Mosquete, Canhão de Mão, Bacamarte e Duplete): `gun_animations/model/<arma>.json` traz os ossos (`name`, `parent`, `pivot`, `cubes`) `geo_scale` (quanto vale uma unidade da geometria original no modelo) e `rotation_signs` (os sinais que levam as rotações X, Y e Z dos clipes aos graus do desenho; o original inverte X e Y, então o padrão é `[-1, -1, 1]`), e `gun_animations/clip/<arma>.json` os clipes `shoot`, `aim_shoot`, `draw` e `reload`, com os quadros-chave `[tempo em segundos, x, y, z, 1 se a curva é suave]` de cada osso (`rotation` em graus, `position` e `scale`), com os valores do arquivo original. O tiro toca `shoot` (ou `aim_shoot` mirando) no lugar do coice genérico, a recarga toca `reload` com a duração da recarga da arma, e trocar para a arma toca `draw`. A bola de munição (o osso `ball`, mais o `ball2` no Duplete) tem o seu cubo no modelo das cinco armas: fica escondida dentro do corpo da arma e só aparece quando o clipe de recarga a move e a escala para fora. Uma arma que ainda não tem clipe de tiro continua ganhando o coice genérico definido em `gun_animations/shot/<arma>.json`: ele existe de propósito, para quem cria uma arma nova poder testá-la sem que a falta de recuo faça parecer que o código quebrou. O `display` do modelo só precisa de `firstperson_righthand` (a escala da arma na mão): o motor não lê os outros campos de `display`, e a mão esquerda usa o mesmo, com o lado invertido.

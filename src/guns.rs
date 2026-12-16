@@ -495,6 +495,10 @@ pub fn render_hand(host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) -
             &mut translation,
             &mut rotation,
         );
+        let hold = animation::hold(&gun, left_handed);
+        for axis in 0..3 {
+            translation[axis] += hold[axis];
+        }
         let side = if left_handed { -1.0 } else { 1.0 };
         let equip = event.render.equip;
         if animation::draw_model(
