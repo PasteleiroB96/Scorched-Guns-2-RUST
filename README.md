@@ -2,12 +2,13 @@
 
 Port do **Scorched Guns 2** (Ribs498 e equipe) para o **Horizon** (Minecraft Rust Edition, Minecraft 26.3).
 
-**Versão 0.11.1 — nível Antigo, com disparo, recarga e física dos tiros.**
+**Versão 0.12.0 — nível Antigo, com disparo, recarga e física dos tiros.**
 
 ## O que já funciona
 
 - **Itens:** Projeto Antigo, Cano de Pedra, Seixos, Punhado de Pólvora, Pólvora e Bala e Metralha.
 - **Armas (modelo 3D e pose de braço):** Mosquete, Pistola de Pederneira, Canhão de Mão, Bacamarte e Duplete.
+- **Sons:** o tiro e os sons da recarga de cada arma, nos tempos das animações do original, lidos do bloco `sounds` do arquivo da arma (veja "Sons" mais abaixo).
 - **Bancada de Armas:** bloco com tela própria, 12 espaços e as receitas das 5 armas. Ela vira de frente para quem a coloca. Ao retirar a arma, gasta um de cada ingrediente (o Projeto Antigo fica). Só fabrica a arma cuja receita está gravada no Projeto Antigo; sem receita definida, não fabrica nada.
 - **Projeto Antigo:** o clique direito, com ele na mão principal, abre a tela própria do mod: a folha azul com a grade da receita, o nome e a descrição da arma (em português) e os botões `<` e `>` para trocar de receita. "Definir receita" grava a receita no próprio item, sem apagar outros dados que ele guarde, e a folha ganha um visto verde quando a receita da página é a gravada. Trocar de receita toca o som de virar página do livro, e definir a receita toca o som do bibliotecário no atril. "Concluído" fecha a tela.
 
@@ -28,8 +29,8 @@ As receitas de mesa do mod (a Bancada de Armas, o Projeto Antigo, o Cano de Pedr
 
 ## O que ainda falta
 
-- Os sons, a animação de recarga e a pose de mira das armas.
-- Os outros níveis de armas, mobs e o pacote de sons.
+- As partículas do tiro e os braços das armas.
+- Os outros níveis de armas, mobs e os sons deles.
 
 ## Instalação
 
@@ -74,10 +75,23 @@ Os números de cada arma não estão mais no código: ficam em arquivos JSON. Um
   "spread": 0.0,
   "speed": 7.0,
   "life": 40,
-  "falloff": { "start": 35.0, "end": 81.25, "min": 0.75 }
+  "falloff": { "start": 35.0, "end": 81.25, "min": 0.75 },
+  "sounds": {
+    "fire": "scguns:item.blackpowder.fire",
+    "reload": [
+      [1.5, "scguns:item.rack.rack"],
+      [2.125, "scguns:item.gun_sounds.metal"],
+      [3.3333, "scguns:item.rack.rack", 0.8, 1.0]
+    ],
+    "shot": [[0.2083, "scguns:item.gun_sounds.metal"]]
+  }
 }
 ```
 `ammo` é o item de munição; `damage` o dano total do tiro (dividido entre as pelotas); `wear` a durabilidade gasta por tiro; `rate` o intervalo entre tiros do mesmo carregador, `magazine` quantos tiros ele leva e `reload` o tempo da recarga (tudo em ticks); `pellets` quantas flechas saem e `spread` o cone delas em graus; `speed` a velocidade da bala (blocos por tick) e `life` quanto ela dura (ticks); `falloff` é a queda do dano com a distância (inteiro até `start` blocos, cai em curva até `end`, onde fica com `min` do dano; sem ele não há queda).
+
+**Sons** — o bloco `sounds` do arquivo da arma, todo opcional. `fire` é o som do tiro (sem ele vale `scguns:item.blackpowder.fire`). `reload` e `shot` são listas de `[segundos, som]` e, se quiser, `volume` e `tom` no fim (o padrão é 1 e 1; o volume vai até 4 e o tom de 0,5 a 2): os de `reload` tocam durante a recarga, contados do começo dela, e os de `shot` tocam logo depois do tiro. Um som marcado depois do fim da recarga não toca, uma recarga cancelada não toca os que faltam, e os segundos não acompanham se você mudar o `reload` da arma. Uma arma sem sons de recarga mantém os dois sons provisórios do jogo (o de começar e o de terminar). Um nome inválido (só vale minúscula, número e `_ . : / -`) ou um item mal formado de uma lista é ignorado, e o resto continua.
+
+**Como acrescentar um som** — (1) ponha o `.ogg` em `assets/<namespace>/sounds/`; (2) registre uma linha no `assets/<namespace>/sounds.json`, porque o Minecraft só toca o que está nesse arquivo: `"item.minha_arma.fire": { "subtitle": "subtitle.minha_arma.fire", "sounds": [{ "name": "<namespace>:item/minha_arma/fire" }] }` (a legenda é opcional, e o texto dela vai nos arquivos de idioma); (3) escreva `<namespace>:item.minha_arma.fire` no `sounds` da arma. Os 6 sons do mod (`item.blackpowder.fire`, `item.gun_rustle.gun_rustle`, `item.slap.slap`, `item.rack.rack`, `item.rusty_gnat.copper_jam` e `item.gun_sounds.metal`) já estão registrados: uma arma nova que use só eles precisa apenas do passo 3. Os sons são tocados pelo servidor, então quem estiver perto também os ouve.
 
 **Cliente** — `assets/<namespace>/gun_animations/` (resource packs podem trocar). A arma só é reconhecida no cliente se tiver `aim/<arma>.json` ou `shot/<arma>.json`:
 - `aim/<arma>.json`: `position`, `rotation`, `enter`, `exit`, `offhand_drop`, `zoom` (quanto o campo de visão fecha ao mirar; 1 não muda nada) e `hold` (a pose de repouso: o quanto a arma com modelo em ossos fica deslocada da posição padrão da mão quando não se mira, em blocos [direita, cima, perto de você]; some enquanto se mira, com a mão esquerda o lado vira, e sem o campo vale [-0,29, 0,25, 0,14], medido no original).

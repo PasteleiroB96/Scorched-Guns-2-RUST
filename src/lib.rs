@@ -7,6 +7,7 @@ mod blueprint;
 mod blueprint_screen;
 mod guns;
 mod locks;
+mod sounds;
 
 use mod_api::*;
 

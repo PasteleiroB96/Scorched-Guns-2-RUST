@@ -12,5 +12,11 @@
   "block.scguns.gun_bench": "Gun Bench",
   "container.scguns.gun_bench": "Gun Bench",
   "item.scguns.gunpowder_dust": "Gunpowder Dust",
-  "key.scguns.reload": "Reload gun"
+  "key.scguns.reload": "Reload gun",
+  "subtitle.scguns.fire": "Gunfire",
+  "subtitle.scguns.gun_rustle": "Gun Rustle",
+  "subtitle.scguns.slap": "Slap",
+  "subtitle.scguns.rack": "Rack",
+  "subtitle.scguns.jam": "Jam",
+  "subtitle.scguns.mag_in": "Mag In"
 }

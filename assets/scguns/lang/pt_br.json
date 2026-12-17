@@ -12,5 +12,11 @@
   "block.scguns.gun_bench": "Bancada de Armas",
   "container.scguns.gun_bench": "Bancada de Armas",
   "item.scguns.gunpowder_dust": "Punhado de Pólvora",
-  "key.scguns.reload": "Recarregar arma"
+  "key.scguns.reload": "Recarregar arma",
+  "subtitle.scguns.fire": "Disparo",
+  "subtitle.scguns.gun_rustle": "Mexendo na arma",
+  "subtitle.scguns.slap": "Tapa",
+  "subtitle.scguns.rack": "Armando",
+  "subtitle.scguns.jam": "Emperrando",
+  "subtitle.scguns.mag_in": "Carregando"
 }

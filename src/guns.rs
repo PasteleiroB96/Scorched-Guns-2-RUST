@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex, RwLock};
 use crate::locks::{MutexExt, RwLockExt};
+use crate::sounds::{due, GunSounds};
 
 // Os dados de uma arma, lidos de `data/<namespace>/guns/<arma>.json` a cada recarga dos dados do mundo (um datapack
 // ou add-on acrescenta ou troca uma arma com um arquivo). O nome do arquivo e a id do item da arma: `musket.json` em
@@ -42,6 +43,8 @@ struct Gun {
     falloff_start: f64,
     falloff_end: f64,
     falloff_min: f64,
+    // Os sons da arma (o bloco `sounds` do arquivo): o do tiro, os da recarga e os que tocam depois do tiro.
+    sounds: GunSounds,
 }
 
 // A municao de uma arma sem o campo `ammo`.
@@ -79,6 +82,7 @@ fn read_gun(id: &str, json: &Value) -> Gun {
         falloff_start: start,
         falloff_end: fall("end", 2000.0).max(start + 0.01),
         falloff_min: fall("min", 1.0),
+        sounds: GunSounds::read(json),
     }
 }
 
@@ -712,7 +716,8 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> bool {
     };
     let _ = living.hurt_and_break(host, EquipmentSlot::MainHand, gun.wear);
     let _ = player.set_item_cooldown(host, &gun.id, wait);
-    sound(host, player, "minecraft:entity.firework_rocket.blast", 1.0, 1.0);
+    sound(host, player, gun.sounds.fire(), 1.0, 1.0);
+    queue_shot_sounds(player.uuid(), &gun);
     true
 }
 
@@ -864,7 +869,13 @@ fn start_reload(host: &mut dyn ServerHost, player: PlayerRef) -> Option<i32> {
         left: gun.reload,
     });
     let _ = player.set_item_cooldown(host, &gun.id, gun.reload);
-    sound(host, player, "minecraft:item.crossbow.loading_start", 0.8, 1.0);
+    // Uma arma com sons de recarga toca os dela, marcados no tempo; sem eles, ficam os dois do jogo, o de comecar e
+    // o de terminar.
+    if gun.sounds.reload.is_empty() {
+        sound(host, player, "minecraft:item.crossbow.loading_start", 0.8, 1.0);
+    } else {
+        play_reload_cues(host, player, &gun, -1, 0);
+    }
     Some(gun.reload)
 }
 
@@ -876,6 +887,72 @@ fn tick_reloads(host: &mut dyn ServerHost) {
     }
     reloads.retain_mut(|reload| reload_step(host, reload));
     RELOADS.guard().extend(reloads);
+}
+
+// Toca os sons da recarga que caem entre dois momentos dela (em ticks desde o comeco): `previous` exclusive e
+// `now` inclusive. Os que passam do tempo da recarga nunca tocam, e uma recarga cancelada nao toca os que faltam.
+fn play_reload_cues(
+    host: &mut dyn ServerHost,
+    player: PlayerRef,
+    gun: &Gun,
+    previous: i32,
+    now: i32,
+) {
+    for cue in due(&gun.sounds.reload, previous, now) {
+        sound(host, player, &cue.name, cue.volume, cue.pitch);
+    }
+}
+
+// Um som que toca um pouco depois do tiro (o `shot` dos sons da arma), esperando na fila.
+struct PendingSound {
+    player: u128,
+    left: i32,
+    name: String,
+    volume: f32,
+    pitch: f32,
+}
+
+static PENDING_SOUNDS: Mutex<Vec<PendingSound>> = Mutex::new(Vec::new());
+
+// Poe na fila os sons que tocam depois do tiro, cada um com os ticks que faltam.
+fn queue_shot_sounds(player: u128, gun: &Gun) {
+    if gun.sounds.shot.is_empty() {
+        return;
+    }
+    PENDING_SOUNDS
+        .guard()
+        .extend(gun.sounds.shot.iter().map(|cue| PendingSound {
+            player,
+            left: cue.at,
+            name: cue.name.clone(),
+            volume: cue.volume,
+            pitch: cue.pitch,
+        }));
+}
+
+// O tick da fila: toca o que chegou a hora, e descarta o de quem saiu do jogo.
+fn tick_shot_sounds(host: &mut dyn ServerHost) {
+    let mut pending = std::mem::take(&mut *PENDING_SOUNDS.guard());
+    if pending.is_empty() {
+        return;
+    }
+    pending.retain_mut(|sound_left| {
+        sound_left.left -= 1;
+        if sound_left.left > 0 {
+            return true;
+        }
+        if let Some(player) = host.player(sound_left.player) {
+            sound(
+                host,
+                player,
+                &sound_left.name,
+                sound_left.volume,
+                sound_left.pitch,
+            );
+        }
+        false
+    });
+    PENDING_SOUNDS.guard().extend(pending);
 }
 
 // Um tick de recarga. Devolve se ela continua: nao quando o jogador saiu, trocou de arma ou de espaco, ou ela
@@ -894,6 +971,8 @@ fn reload_step(host: &mut dyn ServerHost, reload: &mut Reload) -> bool {
         return false;
     }
     reload.left -= 1;
+    let elapsed = reload.gun.reload - reload.left;
+    play_reload_cues(host, player, &reload.gun, elapsed - 1, elapsed);
     if reload.left > 0 {
         return true;
     }
@@ -927,7 +1006,9 @@ fn finish_reload(host: &mut dyn ServerHost, player: PlayerRef, gun: &Gun, slot: 
     if let Some(new) = with_loaded(&held, have + taken as i32) {
         let _ = player.set_inventory_slot(host, slot as u32, Some(new));
     }
-    sound(host, player, "minecraft:item.crossbow.loading_end", 0.8, 1.0);
+    if gun.sounds.reload.is_empty() {
+        sound(host, player, "minecraft:item.crossbow.loading_end", 0.8, 1.0);
+    }
 }
 
 // O tick do servidor: cada flecha de tiro tem o caminho conferido, e os blocos frageis nele se quebram.
@@ -936,6 +1017,7 @@ pub fn server_tick(host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
         return;
     }
     tick_reloads(host);
+    tick_shot_sounds(host);
     let mut bullets = std::mem::take(&mut *BULLETS.guard());
     if bullets.is_empty() {
         return;

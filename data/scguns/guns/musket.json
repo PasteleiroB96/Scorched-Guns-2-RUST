@@ -9,5 +9,14 @@
   "spread": 0.0,
   "speed": 7.0,
   "life": 40,
-  "falloff": { "start": 35.0, "end": 81.25, "min": 0.75 }
+  "falloff": { "start": 35.0, "end": 81.25, "min": 0.75 },
+  "sounds": {
+    "fire": "scguns:item.blackpowder.fire",
+    "reload": [
+      [1.5, "scguns:item.rack.rack"],
+      [2.125, "scguns:item.gun_sounds.metal"],
+      [3.3333, "scguns:item.rack.rack"]
+    ],
+    "shot": [[0.2083, "scguns:item.gun_sounds.metal"]]
+  }
 }
