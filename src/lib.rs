@@ -7,6 +7,7 @@ mod blueprint;
 mod blueprint_screen;
 mod guns;
 mod locks;
+mod particles;
 mod sounds;
 
 use mod_api::*;
@@ -108,6 +109,8 @@ impl Hooks for ScGuns {
     }
 
     fn register(&self, registrar: &mut dyn Registrar, _: &RegistrationContext) {
+        // As chaves das particulas do tiro: o jogo so as resolve aqui, no registro.
+        guns::register_particles(registrar);
         // A mensagem do botao "Definir receita" da tela do Projeto Antigo (cliente para servidor).
         // E a do clique esquerdo com uma arma, que pede o tiro ao servidor.
         {

@@ -18,5 +18,10 @@
       [2.125, "scguns:item.rusty_gnat.copper_jam"],
       [3.3333, "scguns:item.rack.rack"]
     ]
-  }
+  },
+  "particles": [
+    { "type": "scguns:muzzle_flash" },
+    { "type": "minecraft:campfire_cosy_smoke", "count": 15, "spread": 0.3 }
+  ],
+  "muzzle": [0.25, -0.08, 0.42]
 }

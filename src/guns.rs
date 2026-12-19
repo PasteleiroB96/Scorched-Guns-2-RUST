@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex, RwLock};
 use crate::locks::{MutexExt, RwLockExt};
+use crate::particles::{muzzle_point, GunParticles, KNOWN};
 use crate::sounds::{due, GunSounds};
 
 // Os dados de uma arma, lidos de `data/<namespace>/guns/<arma>.json` a cada recarga dos dados do mundo (um datapack
@@ -45,6 +46,8 @@ struct Gun {
     falloff_min: f64,
     // Os sons da arma (o bloco `sounds` do arquivo): o do tiro, os da recarga e os que tocam depois do tiro.
     sounds: GunSounds,
+    // As particulas do tiro (clarao e fumaca) e o ajuste do ponto do cano de onde elas saem.
+    particles: GunParticles,
 }
 
 // A municao de uma arma sem o campo `ammo`.
@@ -83,6 +86,7 @@ fn read_gun(id: &str, json: &Value) -> Gun {
         falloff_end: fall("end", 2000.0).max(start + 0.01),
         falloff_min: fall("min", 1.0),
         sounds: GunSounds::read(json),
+        particles: GunParticles::read(json),
     }
 }
 
@@ -643,6 +647,55 @@ fn sound(host: &mut dyn ServerHost, player: PlayerRef, name: &str, volume: f32, 
     }
 }
 
+// As chaves das particulas do tiro. O jogo so resolve as particulas na hora do registro, entao todas as que uma arma
+// pode usar (a lista KNOWN) sao pedidas la e guardadas aqui.
+static PARTICLE_KEYS: Mutex<Vec<(&'static str, ParticleKey)>> = Mutex::new(Vec::new());
+
+pub fn register_particles(registrar: &mut dyn Registrar) {
+    let mut keys = PARTICLE_KEYS.guard();
+    keys.clear();
+    for &name in KNOWN {
+        keys.push((name, registrar.particle_key(name)));
+    }
+}
+
+// Solta as particulas do tiro (o clarao e a fumaca da arma) onde a flecha nasce, mais o ajuste `muzzle` da arma. O
+// servidor as manda a quem esta perto. Um tipo sem chave, ou um nivel que nao existe, so deixa aquilo de fora.
+fn spawn_particles(
+    host: &mut dyn ServerHost,
+    player: PlayerRef,
+    gun: &Gun,
+    origin: [f64; 3],
+    look: [f64; 3],
+) {
+    if gun.particles.bursts.is_empty() {
+        return;
+    }
+    let Some(level) = player.level(host) else {
+        return;
+    };
+    let at = muzzle_point(origin, look, gun.particles.muzzle);
+    for burst in &gun.particles.bursts {
+        let key = PARTICLE_KEYS
+            .guard()
+            .iter()
+            .find(|(name, _)| *name == burst.name)
+            .map(|(_, key)| key.clone());
+        let Some(key) = key else {
+            continue;
+        };
+        let _ = level.send_particles(
+            host,
+            &ParticleOptions::simple(key),
+            None,
+            at,
+            [burst.spread; 3],
+            burst.speed,
+            burst.count,
+        );
+    }
+}
+
 // O servidor nao confia no cliente: a arma, a direcao, o intervalo e a municao saem do que ele mesmo ve.
 fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> bool {
     let entity = player.entity();
@@ -718,6 +771,7 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> bool {
     let _ = player.set_item_cooldown(host, &gun.id, wait);
     sound(host, player, gun.sounds.fire(), 1.0, 1.0);
     queue_shot_sounds(player.uuid(), &gun);
+    spawn_particles(host, player, &gun, pos, look);
     true
 }
 

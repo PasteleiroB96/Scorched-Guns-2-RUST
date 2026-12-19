@@ -18,5 +18,10 @@
       [3.3333, "scguns:item.rack.rack"]
     ],
     "shot": [[0.2083, "scguns:item.gun_sounds.metal"]]
-  }
+  },
+  "particles": [
+    { "type": "scguns:muzzle_flash" },
+    { "type": "minecraft:campfire_cosy_smoke", "count": 15, "spread": 0.3 }
+  ],
+  "muzzle": [0.26, -0.03, 0.55]
 }
