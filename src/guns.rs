@@ -659,8 +659,50 @@ pub fn register_particles(registrar: &mut dyn Registrar) {
     }
 }
 
-// Solta as particulas do tiro (o clarao e a fumaca da arma) onde a flecha nasce, mais o ajuste `muzzle` da arma. O
-// servidor as manda a quem esta perto. Um tipo sem chave, ou um nivel que nao existe, so deixa aquilo de fora.
+// Uma rajada de particulas que espera alguns ticks depois do tiro (o `delay` dela), com o ponto de onde vai sair.
+struct PendingParticles {
+    player: u128,
+    left: i32,
+    name: String,
+    at: [f64; 3],
+    spread: f64,
+    speed: f64,
+    count: i32,
+}
+
+static PENDING_PARTICLES: Mutex<Vec<PendingParticles>> = Mutex::new(Vec::new());
+
+// Manda uma rajada ao nivel, com a chave do tipo dela. Um tipo sem chave so deixa a rajada de fora.
+fn send_burst(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    name: &str,
+    at: [f64; 3],
+    spread: f64,
+    speed: f64,
+    count: i32,
+) {
+    let key = PARTICLE_KEYS
+        .guard()
+        .iter()
+        .find(|(known, _)| *known == name)
+        .map(|(_, key)| key.clone());
+    let Some(key) = key else {
+        return;
+    };
+    let _ = level.send_particles(
+        host,
+        &ParticleOptions::simple(key),
+        None,
+        at,
+        [spread; 3],
+        speed,
+        count,
+    );
+}
+
+// Solta as particulas do tiro (o clarao e a fumaca da arma) onde a flecha nasce, mais o `muzzle` da arma e o `offset`
+// de cada rajada. As que tem `delay` esperam na fila alguns ticks. O servidor as manda a quem esta perto.
 fn spawn_particles(
     host: &mut dyn ServerHost,
     player: PlayerRef,
@@ -674,26 +716,52 @@ fn spawn_particles(
     let Some(level) = player.level(host) else {
         return;
     };
-    let at = muzzle_point(origin, look, gun.particles.muzzle);
+    let muzzle = muzzle_point(origin, look, gun.particles.muzzle);
     for burst in &gun.particles.bursts {
-        let key = PARTICLE_KEYS
-            .guard()
-            .iter()
-            .find(|(name, _)| *name == burst.name)
-            .map(|(_, key)| key.clone());
-        let Some(key) = key else {
-            continue;
-        };
-        let _ = level.send_particles(
-            host,
-            &ParticleOptions::simple(key),
-            None,
-            at,
-            [burst.spread; 3],
-            burst.speed,
-            burst.count,
-        );
+        let at = muzzle_point(muzzle, look, burst.offset);
+        if burst.delay > 0 {
+            PENDING_PARTICLES.guard().push(PendingParticles {
+                player: player.uuid(),
+                left: burst.delay,
+                name: burst.name.clone(),
+                at,
+                spread: burst.spread,
+                speed: burst.speed,
+                count: burst.count,
+            });
+        } else {
+            send_burst(host, level, &burst.name, at, burst.spread, burst.speed, burst.count);
+        }
     }
+}
+
+// O tick da fila de particulas: manda as rajadas que chegaram a hora e descarta as de quem saiu do jogo.
+fn tick_pending_particles(host: &mut dyn ServerHost) {
+    let mut pending = std::mem::take(&mut *PENDING_PARTICLES.guard());
+    if pending.is_empty() {
+        return;
+    }
+    pending.retain_mut(|burst| {
+        burst.left -= 1;
+        if burst.left > 0 {
+            return true;
+        }
+        if let Some(player) = host.player(burst.player) {
+            if let Some(level) = player.level(host) {
+                send_burst(
+                    host,
+                    level,
+                    &burst.name,
+                    burst.at,
+                    burst.spread,
+                    burst.speed,
+                    burst.count,
+                );
+            }
+        }
+        false
+    });
+    PENDING_PARTICLES.guard().extend(pending);
 }
 
 // O servidor nao confia no cliente: a arma, a direcao, o intervalo e a municao saem do que ele mesmo ve.
@@ -769,7 +837,7 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> bool {
     };
     let _ = living.hurt_and_break(host, EquipmentSlot::MainHand, gun.wear);
     let _ = player.set_item_cooldown(host, &gun.id, wait);
-    sound(host, player, gun.sounds.fire(), 1.0, 1.0);
+    sound(host, player, gun.sounds.fire(), gun.sounds.fire_volume(), 1.0);
     queue_shot_sounds(player.uuid(), &gun);
     spawn_particles(host, player, &gun, pos, look);
     true
@@ -1072,6 +1140,7 @@ pub fn server_tick(host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
     }
     tick_reloads(host);
     tick_shot_sounds(host);
+    tick_pending_particles(host);
     let mut bullets = std::mem::take(&mut *BULLETS.guard());
     if bullets.is_empty() {
         return;

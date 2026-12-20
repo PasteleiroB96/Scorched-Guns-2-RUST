@@ -4,6 +4,7 @@
 //
 //   "sounds": {
 //     "fire": "scguns:item.blackpowder.fire",                    o som do tiro (sem ele vale DEFAULT_FIRE)
+//     "fire_volume": 2.0,                                         o volume do tiro (padrao 1, ate 4); veja abaixo
 //     "reload": [[0.21, "scguns:item.slap.slap"], [1.5, "scguns:item.rack.rack", 0.8, 1.0]],
 //     "shot": [[0.21, "scguns:item.gun_sounds.metal"]]            sons que tocam logo depois do tiro
 //   }
@@ -11,6 +12,10 @@
 // Cada item de uma lista e `[segundos, som]` e, se quiser, `volume` e `tom` no fim (o padrao e 1 e 1). Os segundos
 // contam do comeco da recarga (ou do tiro), como o `sound_effects` das animacoes, e viram ticks (20 por segundo).
 // Os sons em si (`.ogg`) ficam em `assets/<namespace>/sounds/` e entram no `sounds.json` do namespace.
+//
+// O volume decide ate onde o tiro e ouvido: no jogo o alcance de um som e 16 blocos vezes o volume (nunca menos de 16)
+// e ele enfraquece em linha reta ate sumir nesse limite. Com volume 1 o tiro chega mudo aos 16 blocos; com 2 chega
+// ate 32 e aos 16 ainda toca pela metade. Um volume acima de 1 nao deixa o tiro mais alto de perto.
 
 use mod_api::serde_json::Value;
 
@@ -33,6 +38,7 @@ pub struct Cue {
 #[derive(Debug, Clone, Default)]
 pub struct GunSounds {
     fire: Option<String>,
+    fire_volume: Option<f32>,
     // Os da recarga e os que tocam depois do tiro, em ordem de tempo.
     pub reload: Vec<Cue>,
     pub shot: Vec<Cue>,
@@ -49,6 +55,11 @@ impl GunSounds {
                 .and_then(Value::as_str)
                 .filter(|name| valid(name))
                 .map(str::to_string),
+            fire_volume: block
+                .get("fire_volume")
+                .and_then(Value::as_f64)
+                .filter(|volume| volume.is_finite())
+                .map(|volume| volume.clamp(0.0, 4.0) as f32),
             reload: cues(block.get("reload")),
             shot: cues(block.get("shot")),
         }
@@ -57,6 +68,11 @@ impl GunSounds {
     // O som do tiro: o da arma ou o padrao.
     pub fn fire(&self) -> &str {
         self.fire.as_deref().unwrap_or(DEFAULT_FIRE)
+    }
+
+    // O volume do tiro: o da arma ou 1.
+    pub fn fire_volume(&self) -> f32 {
+        self.fire_volume.unwrap_or(1.0)
     }
 }
 
@@ -115,7 +131,19 @@ mod tests {
     fn sem_bloco_vale_o_padrao() {
         let sounds = GunSounds::read(&json!({ "damage": 10 }));
         assert_eq!(sounds.fire(), DEFAULT_FIRE);
+        assert_eq!(sounds.fire_volume(), 1.0);
         assert!(sounds.reload.is_empty() && sounds.shot.is_empty());
+    }
+
+    #[test]
+    fn o_volume_do_tiro_vale_e_tem_limites() {
+        let volume = |json: Value| GunSounds::read(&json!({ "sounds": json })).fire_volume();
+        assert_eq!(volume(json!({ "fire_volume": 2.0 })), 2.0);
+        assert_eq!(volume(json!({ "fire_volume": 99 })), 4.0);
+        assert_eq!(volume(json!({ "fire_volume": -3 })), 0.0);
+        assert_eq!(volume(json!({ "fire_volume": "alto" })), 1.0); // nao e numero: padrao
+        assert_eq!(volume(json!({ "fire_volume": null })), 1.0);
+        assert_eq!(volume(json!({})), 1.0);
     }
 
     #[test]

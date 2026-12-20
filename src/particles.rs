@@ -4,14 +4,16 @@
 //
 //   "particles": [
 //     { "type": "scguns:muzzle_flash" },
-//     { "type": "minecraft:campfire_cosy_smoke", "count": 15, "spread": 0.7 }
+//     { "type": "scguns:muzzle_flash", "offset": [0.0, 0.0, -0.08] },
+//     { "type": "scguns:gun_smoke", "count": 12, "spread": 0.2, "speed": 0.03, "delay": 5 }
 //   ],
 //   "muzzle": [0.0, 0.0, 0.0]
 //
 // Cada item de `particles` e uma rajada: `type` e o tipo (precisa estar em KNOWN), `count` quantas (1 a 64, padrao 1),
-// `spread` o quanto se espalham, em blocos (0 a 4, padrao 0) e `speed` a velocidade (0 a 2, padrao 0). Saem de onde a
-// flecha nasce; `muzzle` ([direita, cima, a frente], em blocos, de -4 a 4) desloca esse ponto, no referencial do olhar
-// de quem atira. O servidor as manda a todos que estao perto.
+// `spread` o quanto se espalham, em blocos (0 a 4, padrao 0), `speed` a velocidade (0 a 2, padrao 0), `delay` quantos
+// ticks depois do tiro saem (0 a 100, padrao 0) e `offset` um deslocamento so dessa rajada, como o `muzzle` (padrao
+// nenhum). Saem de onde a flecha nasce; `muzzle` ([direita, cima, a frente], em blocos, de -4 a 4) desloca esse ponto,
+// no referencial do olhar de quem atira. O servidor as manda a todos que estao perto.
 
 use mod_api::serde_json::Value;
 
@@ -22,6 +24,7 @@ use mod_api::serde_json::Value;
 // recusar o registro de todas as particulas.
 pub const KNOWN: &[&str] = &[
     "scguns:muzzle_flash",
+    "scguns:gun_smoke",
     "minecraft:campfire_cosy_smoke",
     "minecraft:campfire_signal_smoke",
     "minecraft:smoke",
@@ -43,6 +46,9 @@ pub struct Burst {
     pub count: i32,
     pub spread: f64,
     pub speed: f64,
+    // Quantos ticks depois do tiro a rajada sai, e o deslocamento dela em relacao ao ponto do cano.
+    pub delay: i32,
+    pub offset: [f64; 3],
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -61,7 +67,7 @@ impl GunParticles {
             .unwrap_or_default();
         GunParticles {
             bursts,
-            muzzle: muzzle(json.get("muzzle")),
+            muzzle: triple(json.get("muzzle")),
         }
     }
 }
@@ -85,11 +91,13 @@ fn burst(entry: &Value) -> Option<Burst> {
         count: number("count", 1.0, 1.0, 64.0).round() as i32,
         spread: number("spread", 0.0, 0.0, 4.0),
         speed: number("speed", 0.0, 0.0, 2.0),
+        delay: number("delay", 0.0, 0.0, 100.0).round() as i32,
+        offset: triple(entry.get("offset")),
     })
 }
 
-// Tres numeros finitos, ou nada (sem ajuste).
-fn muzzle(value: Option<&Value>) -> [f64; 3] {
+// Tres numeros finitos (de -4 a 4), ou nada (sem ajuste).
+fn triple(value: Option<&Value>) -> [f64; 3] {
     let Some(list) = value.and_then(Value::as_array) else {
         return [0.0; 3];
     };
@@ -164,11 +172,25 @@ mod tests {
             "muzzle": [0.1, -0.2, 0.3]
         }));
         assert_eq!(particles.bursts.len(), 4);
-        assert_eq!(particles.bursts[0], Burst { name: "scguns:muzzle_flash".into(), count: 1, spread: 0.0, speed: 0.0 });
-        assert_eq!(particles.bursts[1], Burst { name: "minecraft:campfire_cosy_smoke".into(), count: 15, spread: 0.7, speed: 0.0 });
+        assert_eq!(particles.bursts[0], Burst { name: "scguns:muzzle_flash".into(), count: 1, spread: 0.0, speed: 0.0, delay: 0, offset: [0.0; 3] });
+        assert_eq!(particles.bursts[1], Burst { name: "minecraft:campfire_cosy_smoke".into(), count: 15, spread: 0.7, speed: 0.0, delay: 0, offset: [0.0; 3] });
         assert_eq!((particles.bursts[2].count, particles.bursts[2].spread, particles.bursts[2].speed), (64, 4.0, 0.0));
         assert_eq!((particles.bursts[3].count, particles.bursts[3].spread), (1, 0.0)); // nao servem: padrao
         assert_eq!(particles.muzzle, [0.1, -0.2, 0.3]);
+    }
+
+    #[test]
+    fn delay_e_offset_de_cada_rajada() {
+        let particles = GunParticles::read(&json!({ "particles": [
+            { "type": "scguns:gun_smoke", "count": 12, "delay": 5, "offset": [0.1, 0.2, -0.3] },
+            { "type": "scguns:muzzle_flash", "delay": 9999, "offset": [99.0, -99.0, 0.0] },
+            { "type": "scguns:muzzle_flash", "delay": -4, "offset": [0.1, 0.2] },
+            { "type": "scguns:muzzle_flash", "delay": "logo", "offset": "perto" }
+        ]}));
+        assert_eq!((particles.bursts[0].delay, particles.bursts[0].offset), (5, [0.1, 0.2, -0.3]));
+        assert_eq!((particles.bursts[1].delay, particles.bursts[1].offset), (100, [4.0, -4.0, 0.0])); // presos aos limites
+        assert_eq!((particles.bursts[2].delay, particles.bursts[2].offset), (0, [0.0; 3]));           // negativo e deslocamento incompleto
+        assert_eq!((particles.bursts[3].delay, particles.bursts[3].offset), (0, [0.0; 3]));           // nao sao numeros: padrao
     }
 
     #[test]
@@ -215,7 +237,7 @@ mod tests {
         sorted.dedup();
         assert_eq!(sorted.len(), KNOWN.len());
         assert!(KNOWN.iter().all(|name| name.matches(':').count() == 1 && name.bytes().all(|b| matches!(b, b'a'..=b'z' | b'_' | b':'))));
-        assert!(KNOWN.contains(&"scguns:muzzle_flash"));
+        assert!(KNOWN.contains(&"scguns:muzzle_flash") && KNOWN.contains(&"scguns:gun_smoke"));
     }
 
     #[test]

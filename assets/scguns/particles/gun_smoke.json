@@ -1,0 +1,34 @@
+{
+  "textures": [
+    "scguns:gun_smoke_0",
+    "scguns:gun_smoke_1",
+    "scguns:gun_smoke_2",
+    "scguns:gun_smoke_3",
+    "scguns:gun_smoke_4",
+    "scguns:gun_smoke_5"
+  ],
+  "horizon:behaviour": {
+    "velocity": [
+      0.0,
+      0.012,
+      0.0
+    ],
+    "velocity_jitter": [
+      0.015,
+      0.004,
+      0.015
+    ],
+    "animation": "age",
+    "gravity": 0.0,
+    "friction": 0.95,
+    "lifetime": 80,
+    "size": [
+      0.12,
+      0.5
+    ],
+    "alpha": [
+      0.8,
+      0.0
+    ]
+  }
+}
