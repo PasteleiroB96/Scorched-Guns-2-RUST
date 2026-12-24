@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.6
+
+- Third person: all five guns sit 3 units higher and 4 units further forward (`display` of the item models). Not tested in game yet.
+
 ## 0.15.5
 
 - A pillager holding a gun now holds a real crossbow that looks like the gun (`item_model`), so the game itself raises its arms; its crossbow goal is removed, and it drops the original gun on death.
