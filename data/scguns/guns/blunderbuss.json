@@ -24,7 +24,7 @@
     { "type": "scguns:muzzle_flash" },
     { "type": "scguns:muzzle_flash", "offset": [0, 0, -0.08] },
     { "type": "scguns:muzzle_flash", "offset": [0, 0, -0.16] },
-    { "type": "scguns:gun_smoke", "count": 12, "spread": 0.2, "speed": 0.03, "delay": 5 }
+    { "type": "scguns:gun_smoke", "count": 25, "spread": 0.7, "ring": 0.7, "delay": 5 }
   ],
   "muzzle": [0.25, -0.08, 0.42]
 }

@@ -80,6 +80,15 @@ impl Hooks for ScGuns {
         guns::render_hand(host, event)
     }
 
+    // Em primeira pessoa o clarao do atirador e desenhado na arma; a particula dele some.
+    fn client_particle_added(
+        &self,
+        _: &dyn LoopContext,
+        event: &mut ClientParticleAddedEvent<'_>,
+    ) -> Flow {
+        guns::particle_added(event)
+    }
+
     // A mira (botao direito segurado com uma arma): fecha o campo de visao.
     fn compute_fov_modifier(&self, host: &dyn ClientHost, event: &mut ComputeFovModifierEvent<'_>) {
         guns::compute_fov_modifier(host, event);

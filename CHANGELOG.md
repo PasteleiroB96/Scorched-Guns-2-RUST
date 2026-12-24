@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.3
+
+- First person muzzle flash is now drawn with the gun (new `flash` block in each bone model), at full brightness, with a random roll and mirroring, using the original `muzzle_flash_1` texture. It follows the camera instead of staying in the world. The shooter's own flash particle is hidden once the drawn one works; other players and F5 still see the particle.
+- Gun smoke uses the vanilla campfire smoke textures (`big_smoke_0` to `11`) and, as in the original, opens as a ring around the shooter's eyes (new `ring` field of a burst): 15 puffs for the pistol and hand cannon, 25 for the others.
+- Not built or tested in game yet.
+
 ## 0.13.2
 
 - The flash is easier to see. It was drawn at the same point and at the same time as the smoke, and particles that fade are mixed by distance, so the smoke could cover it. Now the smoke leaves 5 ticks (0.25 s) after the flash, which lives 3 or 4 ticks, so they never share a frame; and the flash has three layers, each one 0.08 blocks closer to the camera than the last, so for whoever shoots there is always one in front. Two new optional fields of each burst of `particles` do this: `delay` (ticks after the shot, 0 to 100) and `offset` (a `[right, up, forward]` shift of that burst alone, like `muzzle`). A burst that waits stays in a queue that the server tick empties, and a player who left before its time drops it.

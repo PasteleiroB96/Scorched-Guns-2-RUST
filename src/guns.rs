@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex, RwLock};
 use crate::locks::{MutexExt, RwLockExt};
-use crate::particles::{muzzle_point, GunParticles, KNOWN};
+use crate::particles::{muzzle_point, ring_particle, GunParticles, KNOWN};
 use crate::sounds::{due, GunSounds};
 
 // Os dados de uma arma, lidos de `data/<namespace>/guns/<arma>.json` a cada recarga dos dados do mundo (um datapack
@@ -402,6 +402,48 @@ fn start_recoil(host: &dyn ClientHost) {
     recoil.side += drift;
     recoil.hold = RECOIL_HOLD;
     animation::play_shot(&gun, scale, aiming);
+    animation::flash(&gun, random() as f32, random() < 0.5);
+}
+
+// Para esconder a particula de clarao do proprio atirador em primeira pessoa (ele ve o clarao desenhado na arma):
+// quantos ticks desde o ultimo clique ela ainda pode chegar, e os olhos dele quando a camera e a dele.
+static SHOT_WINDOW: AtomicU32 = AtomicU32::new(0);
+static OWN_EYE: Mutex<Option<[f64; 3]>> = Mutex::new(None);
+const SHOT_WINDOW_TICKS: u32 = 20;
+// A particula de clarao nasce a menos que isto dos olhos de quem atirou.
+const OWN_FLASH_RANGE: f64 = 3.0;
+
+fn track_eye(host: &dyn ClientHost) {
+    let left = SHOT_WINDOW.load(AtomicOrdering::Relaxed);
+    SHOT_WINDOW.store(left.saturating_sub(1), AtomicOrdering::Relaxed);
+    let eye = if host.camera_type().is_first_person() {
+        host.camera().map(|camera| camera.position)
+    } else {
+        None
+    };
+    *OWN_EYE.guard() = eye;
+}
+
+pub fn particle_added(event: &mut ClientParticleAddedEvent<'_>) -> Flow {
+    if SHOT_WINDOW.load(AtomicOrdering::Relaxed) == 0 {
+        return Flow::Continue;
+    }
+    let is_flash = PARTICLE_KEYS
+        .guard()
+        .iter()
+        .any(|(name, key)| *name == "scguns:muzzle_flash" && *key == event.options.ty);
+    if !is_flash {
+        return Flow::Continue;
+    }
+    let near = OWN_EYE
+        .guard()
+        .is_some_and(|eye| distance(eye, event.position) < OWN_FLASH_RANGE);
+    let drawn = LAST_HELD.guard().as_deref().is_some_and(animation::draws_flash);
+    if near && drawn {
+        Flow::Cancel
+    } else {
+        Flow::Continue
+    }
 }
 
 // Um passo do recuo por tick: a camera sobe (RECOIL_CLIMB do que falta a cada tick, e o fim de uma vez), fica levantada
@@ -558,6 +600,7 @@ pub fn attack_key(
         return Flow::Continue;
     }
     if event.attempt == InteractionAttempt::Press {
+        SHOT_WINDOW.store(SHOT_WINDOW_TICKS, AtomicOrdering::Relaxed);
         let aim = i32::from(aiming(host).is_some());
         if let Some(token) = FIRE.guard().as_ref() {
             let _ = token.send(host, &VarInt(aim));
@@ -573,6 +616,7 @@ pub fn attack_key(
 // aberta), e so vira pedido ao servidor com uma de nossas armas na mao.
 pub fn client_tick(host: &mut dyn ClientHost) {
     animation::tick();
+    track_eye(host);
     track_use(host);
     track_held(host);
     start_reload_clip(host);
@@ -668,6 +712,7 @@ struct PendingParticles {
     spread: f64,
     speed: f64,
     count: i32,
+    ring: f64,
 }
 
 static PENDING_PARTICLES: Mutex<Vec<PendingParticles>> = Mutex::new(Vec::new());
@@ -681,6 +726,7 @@ fn send_burst(
     spread: f64,
     speed: f64,
     count: i32,
+    ring: f64,
 ) {
     let key = PARTICLE_KEYS
         .guard()
@@ -690,6 +736,24 @@ fn send_burst(
     let Some(key) = key else {
         return;
     };
+    if ring > 0.0 {
+        // Uma a uma, cada qual no seu ponto do anel: com `count` 0 o jogo usa o deslocamento como velocidade.
+        for _ in 0..count {
+            let rolls = std::array::from_fn(|_| random());
+            let (offset, velocity) = ring_particle(ring, spread, rolls);
+            let from = [at[0] + offset[0], at[1] + offset[1], at[2] + offset[2]];
+            let _ = level.send_particles(
+                host,
+                &ParticleOptions::simple(key),
+                None,
+                from,
+                velocity,
+                1.0,
+                0,
+            );
+        }
+        return;
+    }
     let _ = level.send_particles(
         host,
         &ParticleOptions::simple(key),
@@ -709,6 +773,7 @@ fn spawn_particles(
     gun: &Gun,
     origin: [f64; 3],
     look: [f64; 3],
+    eye: [f64; 3],
 ) {
     if gun.particles.bursts.is_empty() {
         return;
@@ -718,7 +783,9 @@ fn spawn_particles(
     };
     let muzzle = muzzle_point(origin, look, gun.particles.muzzle);
     for burst in &gun.particles.bursts {
-        let at = muzzle_point(muzzle, look, burst.offset);
+        // O anel de fumaca fica em volta dos olhos, como no original; o resto sai do cano.
+        let center = if burst.ring > 0.0 { eye } else { muzzle };
+        let at = muzzle_point(center, look, burst.offset);
         if burst.delay > 0 {
             PENDING_PARTICLES.guard().push(PendingParticles {
                 player: player.uuid(),
@@ -728,9 +795,12 @@ fn spawn_particles(
                 spread: burst.spread,
                 speed: burst.speed,
                 count: burst.count,
+                ring: burst.ring,
             });
         } else {
-            send_burst(host, level, &burst.name, at, burst.spread, burst.speed, burst.count);
+            send_burst(
+                host, level, &burst.name, at, burst.spread, burst.speed, burst.count, burst.ring,
+            );
         }
     }
 }
@@ -756,6 +826,7 @@ fn tick_pending_particles(host: &mut dyn ServerHost) {
                     burst.spread,
                     burst.speed,
                     burst.count,
+                    burst.ring,
                 );
             }
         }
@@ -839,7 +910,7 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> bool {
     let _ = player.set_item_cooldown(host, &gun.id, wait);
     sound(host, player, gun.sounds.fire(), gun.sounds.fire_volume(), 1.0);
     queue_shot_sounds(player.uuid(), &gun);
-    spawn_particles(host, player, &gun, pos, look);
+    spawn_particles(host, player, &gun, pos, look, eye);
     true
 }
 

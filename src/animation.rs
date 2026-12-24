@@ -10,7 +10,7 @@
 use mod_api::serde_json::{self, Value};
 use mod_api::*;
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU32, Ordering as AtomicOrdering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex, RwLock};
 use crate::locks::{MutexExt, RwLockExt};
 
@@ -114,6 +114,87 @@ struct Model {
     // Os sinais que levam as rotacoes dos clipes (X, Y, Z) aos graus que o desenho usa: o original usa X e Y invertidos
     // e Z igual, entao o padrao e [-1, -1, 1]. Se uma rotacao sair ao contrario, troca-se o sinal dela no modelo.
     rotation_signs: [f32; 3],
+    // O clarao do cano, desenhado junto com a arma (o bloco `flash` do modelo).
+    flash: Option<Flash>,
+}
+
+// O clarao do cano: o osso que ele acompanha, o centro (no espaco do modelo, 0 a 16 por lado), o lado do quadrado
+// (na unidade do original: 1.0 = 16 unidades da geometria) e o sprite.
+#[derive(Clone)]
+struct Flash {
+    bone: String,
+    position: [f32; 3],
+    size: f32,
+    sprite: String,
+}
+
+// O clarao que esta aceso agora: de qual arma, ha quantos ticks, e o giro sorteado.
+struct LiveFlash {
+    gun: String,
+    age: u32,
+    angle: f32,
+    mirrored: bool,
+}
+
+const FLASH_TICKS: u32 = 2;
+// Luz maxima (bloco 15, ceu 15).
+const FULL_LIGHT: u32 = 0x00F0_00F0;
+
+static LIVE_FLASH: Mutex<Option<LiveFlash>> = Mutex::new(None);
+// Se um clarao ja apareceu de verdade (o sprite existe): so entao a particula de clarao do atirador e escondida.
+static FLASH_WORKS: AtomicBool = AtomicBool::new(false);
+
+// Acende o clarao da arma; `roll` e `mirrored` sao sorteados por quem chama.
+pub fn flash(gun: &str, roll: f32, mirrored: bool) {
+    *LIVE_FLASH.guard() = Some(LiveFlash {
+        gun: gun.to_string(),
+        age: 0,
+        angle: roll * 360.0,
+        mirrored,
+    });
+}
+
+fn tick_flash() {
+    let mut live = LIVE_FLASH.guard();
+    if let Some(flash) = live.as_mut() {
+        flash.age += 1;
+        if flash.age >= FLASH_TICKS {
+            *live = None;
+        }
+    }
+}
+
+// Se o clarao desta arma sai desenhado na mao (o modelo tem `flash` e o desenho ja funcionou).
+pub fn draws_flash(gun: &str) -> bool {
+    FLASH_WORKS.load(AtomicOrdering::Relaxed)
+        && MODELS.read_guard().get(gun).is_some_and(|model| model.flash.is_some())
+}
+
+// Os quatro cantos (cima-esquerda, baixo-esquerda, baixo-direita, cima-direita) de um quadrado de meio lado `half`
+// em torno de `center`, de frente para +z e girado de `angle` graus.
+fn flash_corners(center: [f32; 3], half: f32, angle: f32) -> [[f32; 3]; 4] {
+    let (sin, cos) = angle.to_radians().sin_cos();
+    [[-1.0, 1.0], [-1.0, -1.0], [1.0, -1.0], [1.0, 1.0]].map(|[x, y]: [f32; 2]| {
+        [
+            center[0] + half * (x * cos - y * sin),
+            center[1] + half * (x * sin + y * cos),
+            center[2],
+        ]
+    })
+}
+
+fn read_flash(json: &Value) -> Option<Flash> {
+    let flash = json.get("flash")?;
+    Some(Flash {
+        bone: flash.get("bone")?.as_str()?.to_string(),
+        position: read_triple(flash, "position", [8.0, 8.0, 0.0]),
+        size: flash.get("size").and_then(Value::as_f64).unwrap_or(1.0).clamp(0.0, 8.0) as f32,
+        sprite: flash
+            .get("sprite")
+            .and_then(Value::as_str)
+            .unwrap_or("scguns:item/muzzle_flash")
+            .to_string(),
+    })
 }
 
 // Um quadro-chave de um clipe: o instante (em segundos do clipe), o valor e se a curva ate ele e suave (catmull-rom)
@@ -191,6 +272,7 @@ static TICKS: AtomicU32 = AtomicU32::new(0);
 
 pub fn tick() {
     TICKS.fetch_add(1, AtomicOrdering::Relaxed);
+    tick_flash();
 }
 
 // Onde o jogo poe o item na mao principal em primeira pessoa, em relacao ao centro da tela: 0,56 bloco para o lado
@@ -673,6 +755,7 @@ fn read_model(json: &Value) -> Option<Model> {
             .and_then(Value::as_f64)
             .unwrap_or(1.0) as f32,
         rotation_signs: read_triple(json, "rotation_signs", [-1.0, -1.0, 1.0]),
+        flash: read_flash(json),
     })
 }
 
@@ -712,20 +795,27 @@ pub fn draw_model(
     for &root in &model.roots {
         drew |= draw_bone(draw, model, &poses, root);
     }
+    // O clarao vai por ultimo: a luz maxima dele vale para tudo que for desenhado depois.
+    if let Some(flash) = &model.flash {
+        if let Some(live) = LIVE_FLASH.guard().as_ref().filter(|live| live.gun == gun) {
+            // Cresce de metade ate o tamanho inteiro enquanto dura.
+            let grow = 0.5 + 0.5 * ((live.age as f32 + partial) / FLASH_TICKS as f32).clamp(0.0, 1.0);
+            for &root in &model.roots {
+                draw_flash(draw, model, &poses, root, flash, live, grow);
+            }
+        }
+    }
     draw.pop();
     drew
 }
 
-// Desenha um osso e os filhos dele. Com a pose de um clipe, o osso se desloca e gira em torno do pivo dele (e escala),
-// e leva os filhos junto. Os valores do clipe estao na convencao do original: a posicao fica na unidade da geometria
-// e com o eixo X espelhado em relacao ao modelo, e a rotacao usa os sinais `rotation_signs` do modelo (o original
-// inverte X e Y); a ordem e Z, Y, X.
-fn draw_bone(
+// Empilha a pose de um osso (o deslocamento e o giro do clipe em torno do pivo); quem chama desempilha.
+fn push_bone(
     draw: &mut dyn BlockEntityDrawContext,
     model: &Model,
     poses: &BTreeMap<String, BonePose>,
     index: usize,
-) -> bool {
+) {
     let bone = &model.bones[index];
     let pose = poses.get(&bone.name).copied();
     let pivot = [
@@ -753,6 +843,51 @@ fn draw_bone(
         }
     }
     draw.translate([-pivot[0], -pivot[1], -pivot[2]]);
+}
+
+// Desce ate o osso do clarao, empilhando as mesmas poses dos pais, e desenha o quadrado nele.
+fn draw_flash(
+    draw: &mut dyn BlockEntityDrawContext,
+    model: &Model,
+    poses: &BTreeMap<String, BonePose>,
+    index: usize,
+    flash: &Flash,
+    live: &LiveFlash,
+    grow: f32,
+) {
+    let bone = &model.bones[index];
+    push_bone(draw, model, poses, index);
+    if bone.name == flash.bone {
+        let center = flash.position.map(|value| value / 16.0);
+        let half = flash.size * model.geo_scale * grow / 2.0;
+        let uv = if live.mirrored {
+            [16.0, 0.0, 0.0, 16.0]
+        } else {
+            [0.0, 0.0, 16.0, 16.0]
+        };
+        draw.set_light(FULL_LIGHT);
+        if draw.quad(&flash.sprite, flash_corners(center, half, live.angle), uv, 0xFFFFFF) {
+            FLASH_WORKS.store(true, AtomicOrdering::Relaxed);
+        }
+    }
+    for &child in &bone.children {
+        draw_flash(draw, model, poses, child, flash, live, grow);
+    }
+    draw.pop();
+}
+
+// Desenha um osso e os filhos dele. Com a pose de um clipe, o osso se desloca e gira em torno do pivo dele (e escala),
+// e leva os filhos junto. Os valores do clipe estao na convencao do original: a posicao fica na unidade da geometria
+// e com o eixo X espelhado em relacao ao modelo, e a rotacao usa os sinais `rotation_signs` do modelo (o original
+// inverte X e Y); a ordem e Z, Y, X.
+fn draw_bone(
+    draw: &mut dyn BlockEntityDrawContext,
+    model: &Model,
+    poses: &BTreeMap<String, BonePose>,
+    index: usize,
+) -> bool {
+    let bone = &model.bones[index];
+    push_bone(draw, model, poses, index);
     let mut drew = false;
     for cube in &bone.cubes {
         let faces: [Option<CubeFace<'_>>; 6] = std::array::from_fn(|slot| {

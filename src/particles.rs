@@ -49,6 +49,8 @@ pub struct Burst {
     // Quantos ticks depois do tiro a rajada sai, e o deslocamento dela em relacao ao ponto do cano.
     pub delay: i32,
     pub offset: [f64; 3],
+    // Raio de um anel horizontal em volta dos olhos do atirador; 0 = rajada comum no cano.
+    pub ring: f64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -93,7 +95,24 @@ fn burst(entry: &Value) -> Option<Burst> {
         speed: number("speed", 0.0, 0.0, 2.0),
         delay: number("delay", 0.0, 0.0, 100.0).round() as i32,
         offset: triple(entry.get("offset")),
+        ring: number("ring", 0.0, 0.0, 4.0),
     })
+}
+
+// Uma particula do anel, com as contas do original: o deslocamento em relacao aos olhos e a velocidade.
+// `rolls` sao sorteios de 0 a 1.
+pub fn ring_particle(ring: f64, spread: f64, rolls: [f64; 6]) -> ([f64; 3], [f64; 3]) {
+    let [turn, reach, up, side, ahead, fast] = rolls;
+    let angle = turn * std::f64::consts::TAU;
+    let radius = ring * (0.8 + reach * 0.4);
+    let offset = [
+        angle.cos() * radius + (side - 0.5) * spread * 0.5,
+        (up - 0.5) * spread,
+        angle.sin() * radius + (ahead - 0.5) * spread * 0.5,
+    ];
+    let speed = 0.03 + fast * 0.02;
+    let velocity = [offset[0] * speed, offset[1] * speed + 0.01, offset[2] * speed];
+    (offset, velocity)
 }
 
 // Tres numeros finitos (de -4 a 4), ou nada (sem ajuste).
@@ -172,8 +191,8 @@ mod tests {
             "muzzle": [0.1, -0.2, 0.3]
         }));
         assert_eq!(particles.bursts.len(), 4);
-        assert_eq!(particles.bursts[0], Burst { name: "scguns:muzzle_flash".into(), count: 1, spread: 0.0, speed: 0.0, delay: 0, offset: [0.0; 3] });
-        assert_eq!(particles.bursts[1], Burst { name: "minecraft:campfire_cosy_smoke".into(), count: 15, spread: 0.7, speed: 0.0, delay: 0, offset: [0.0; 3] });
+        assert_eq!(particles.bursts[0], Burst { name: "scguns:muzzle_flash".into(), count: 1, spread: 0.0, speed: 0.0, delay: 0, offset: [0.0; 3], ring: 0.0 });
+        assert_eq!(particles.bursts[1], Burst { name: "minecraft:campfire_cosy_smoke".into(), count: 15, spread: 0.7, speed: 0.0, delay: 0, offset: [0.0; 3], ring: 0.0 });
         assert_eq!((particles.bursts[2].count, particles.bursts[2].spread, particles.bursts[2].speed), (64, 4.0, 0.0));
         assert_eq!((particles.bursts[3].count, particles.bursts[3].spread), (1, 0.0)); // nao servem: padrao
         assert_eq!(particles.muzzle, [0.1, -0.2, 0.3]);
@@ -238,6 +257,15 @@ mod tests {
         assert_eq!(sorted.len(), KNOWN.len());
         assert!(KNOWN.iter().all(|name| name.matches(':').count() == 1 && name.bytes().all(|b| matches!(b, b'a'..=b'z' | b'_' | b':'))));
         assert!(KNOWN.contains(&"scguns:muzzle_flash") && KNOWN.contains(&"scguns:gun_smoke"));
+    }
+
+    #[test]
+    fn o_anel_fica_no_raio_e_abre_para_fora() {
+        for turn in [0.0, 0.25, 0.6, 0.99] {
+            let (offset, velocity) = ring_particle(0.7, 0.0, [turn, 0.5, 0.5, 0.5, 0.5, 0.5]);
+            assert!((offset[0].hypot(offset[2]) - 0.7).abs() < 1e-9 && offset[1] == 0.0);
+            assert!(offset[0] * velocity[0] + offset[2] * velocity[2] > 0.0);
+        }
     }
 
     #[test]
