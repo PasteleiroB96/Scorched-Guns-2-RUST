@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.5
+
+- A pillager holding a gun shows straight arms (the vanilla loaded crossbow angles): the mod hides its arms and held item and draws them itself.
+- Fixed the fast up and down head movement of armed mobs: they now look at the target's eyes, as the game's own look goals do.
+- Not built or tested in game yet.
+
 ## 0.15.4
 
 - Skeletons, zombies and pillagers (including modded ones, by entity type tag or name) pick up dropped guns when their main hand is empty, and drop them back on death. Infinite ammo. Skeletons: 64 blocks, perfect aim with lead, strong recoil. Zombies: 16 blocks, poor aim, no recoil. Pillagers: 40 blocks, good aim, no penalty.

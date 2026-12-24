@@ -207,7 +207,8 @@ fn fight(
     if let Some(living) = host.living(target) {
         let _ = mob.set_target(host, Some(living));
     }
-    let _ = mob.look_at(host, center);
+    // Os olhos, como o proprio jogo olha: outro ponto faria a cabeca oscilar entre os dois.
+    let _ = mob.look_at(host, head);
     if style.holds {
         let _ = mob.stop(host);
     }

@@ -977,7 +977,7 @@ fn draw_arm(
 
 // As seis faces de uma caixa de entidade (posicao e tamanho em texels, `texture` o canto dela na skin de 64x64): os
 // cantos em blocos, na ordem de `quad`, e o UV (16 por lado), como o `ModelPart.Cube` do jogo monta.
-fn arm_faces(
+pub fn arm_faces(
     from: [f32; 3],
     size: [f32; 3],
     texture: [f32; 2],

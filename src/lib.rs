@@ -7,6 +7,7 @@ mod blueprint;
 mod blueprint_screen;
 mod bullets;
 mod guns;
+mod illager;
 mod locks;
 mod particles;
 mod poses;
@@ -113,6 +114,24 @@ impl Hooks for ScGuns {
 
     fn living_death(&self, host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flow {
         guns::mobs::death(host, event)
+    }
+
+    // Os bracos retos do Pillager com uma arma do mod.
+    fn render_living_pre(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut RenderLivingPreEvent<'_>,
+    ) -> Flow {
+        illager::pre(host, event);
+        Flow::Continue
+    }
+
+    fn render_worn_equipment(
+        &self,
+        _: &dyn ClientHost,
+        event: &mut RenderWornEquipmentEvent<'_>,
+    ) {
+        illager::equipment(event);
     }
 
     // A pose de apontar das armas curtas.
