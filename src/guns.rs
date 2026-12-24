@@ -10,7 +10,7 @@ use crate::bullets::{self, Tracer};
 use mod_api::serde_json::{self, Value};
 use mod_api::*;
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering as AtomicOrdering};
+use std::sync::atomic::{AtomicU64, AtomicBool, AtomicU32, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex, RwLock};
 use crate::locks::{MutexExt, RwLockExt};
 use crate::particles::{muzzle_point, ring_particle, GunParticles, KNOWN};
@@ -42,6 +42,9 @@ struct Gun {
     life: u32,
     // Quanto a bala cai, em blocos por tick a cada tick (0: voa reto, como no original).
     gravity: f64,
+    // Contra um escudo: a durabilidade que um tiro gasta e a chance (0 a 1) de po-lo em recarga, como o machado.
+    shield_wear: i32,
+    shield_disable: f64,
     // A queda do dano com a distancia ate onde atirou: ate `falloff_start` blocos o dano e inteiro, dai cai em curva
     // ate `falloff_end` blocos e ali fica com `falloff_min` do dano.
     falloff_start: f64,
@@ -86,6 +89,8 @@ fn read_gun(id: &str, json: &Value) -> Gun {
         speed: number("speed", 5.0).max(0.1),
         life: number("life", 40.0).max(1.0) as u32,
         gravity: number("gravity", 0.0).clamp(0.0, 1.0),
+        shield_wear: json["shield"]["wear"].as_i64().unwrap_or(5).clamp(0, 1000) as i32,
+        shield_disable: json["shield"]["disable_chance"].as_f64().unwrap_or(0.0).clamp(0.0, 1.0),
         falloff_start: start,
         falloff_end: fall("end", 2000.0).max(start + 0.01),
         falloff_min: fall("min", 1.0),
@@ -158,6 +163,8 @@ struct Bullet {
     age: u32,
     // O relogio do mundo quando a bala andou pela ultima vez: com o mundo parado (/tick freeze) ela espera.
     clock: Option<i64>,
+    // O tiro de onde veio: o escudo paga uma vez por tiro, e nao por pelota.
+    shot: u64,
     // O dano de perto desta bala (o total do tiro dividido entre as pelotas).
     damage: f32,
 }
@@ -887,6 +894,7 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> bool {
     } else {
         gun.spread
     };
+    let shot = SHOTS.fetch_add(1, AtomicOrdering::Relaxed);
     for _ in 0..pellets {
         let direction = if spread > 0.0 {
             scatter(look, spread)
@@ -903,6 +911,7 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> bool {
             velocity: direction.map(|value| value * gun.speed),
             age: 0,
             clock: None,
+            shot,
             damage: damage as f32,
         });
     }
@@ -1186,6 +1195,62 @@ pub fn server_tick(host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
     BULLETS.guard().extend(bullets);
 }
 
+static SHOTS: AtomicU64 = AtomicU64::new(0);
+// Os pares (tiro, alvo) que ja gastaram o escudo.
+static SHIELDED: Mutex<Vec<(u64, u128)>> = Mutex::new(Vec::new());
+// A penalidade do machado: 5 segundos.
+const SHIELD_COOLDOWN: i32 = 100;
+
+// Se o alvo segura a bala no escudo: esta bloqueando e de frente para de onde ela vem. O mod decide pela direcao da
+// bala (vale ate para o proprio tiro), gasta o escudo e, conforme a arma, o poe em recarga.
+fn shield_stops(host: &mut dyn ServerHost, victim: EntityRef, bullet: &Bullet) -> bool {
+    let Some(living) = host.living(victim) else {
+        return false;
+    };
+    if living.is_blocking(host) != Some(true) {
+        return false;
+    }
+    let Some(view) = victim.view_vector(host) else {
+        return false;
+    };
+    // So conta o rumo na horizontal, como no jogo.
+    if view[0] * bullet.velocity[0] + view[2] * bullet.velocity[2] >= 0.0 {
+        return false;
+    }
+    let slot = match living.used_item_hand(host) {
+        Some(Hand::Main) => EquipmentSlot::MainHand,
+        _ => EquipmentSlot::OffHand,
+    };
+    let Some(uuid) = victim.uuid(host) else {
+        return true;
+    };
+    {
+        let mut paid = SHIELDED.guard();
+        if paid.contains(&(bullet.shot, uuid)) {
+            return true;
+        }
+        if paid.len() >= 64 {
+            paid.remove(0);
+        }
+        paid.push((bullet.shot, uuid));
+    }
+    let shield = living.equipment(host, slot);
+    let at = bullet.at;
+    if let Some(level) = victim.level(host) {
+        let spot = victim.eye_position(host).unwrap_or(at);
+        let _ = level.play_sound(host, "minecraft:item.shield.block", spot, SoundSource::Players, 1.0, 1.0);
+    }
+    let _ = living.hurt_and_break(host, slot, bullet.gun.shield_wear);
+    if random() < bullet.gun.shield_disable {
+        if let (Some(shield), Some(player)) = (shield, host.player(uuid)) {
+            let group = host.item_cooldown_group(&shield);
+            let _ = player.set_item_cooldown(host, &group, SHIELD_COOLDOWN);
+            let _ = living.release_using_item(host);
+        }
+    }
+    true
+}
+
 // A bala parada no ar: um risco curto onde ela esta, reenviado a cada tick.
 fn show_still(host: &mut dyn ServerHost, level: LevelRef, bullet: &Bullet) {
     let direction = normalize(bullet.velocity);
@@ -1278,6 +1343,10 @@ fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet) -> bool {
         },
     );
     if let Some((_, victim)) = target {
+        if shield_stops(host, victim, bullet) {
+            send_burst(host, level, "minecraft:crit", to, 0.05, 0.1, 4, 0.0);
+            return false;
+        }
         let owner = Some(player.entity());
         let damage = bullet.damage * falloff(&bullet.gun, distance(bullet.origin, to)) as f32;
         // Zera a espera de dano para cada pelota contar. O atirador como causador direto faz o empurrao (e o

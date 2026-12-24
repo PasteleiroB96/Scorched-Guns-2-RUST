@@ -1,4 +1,5 @@
 {
+  "shield": { "wear": 5, "disable_chance": 0.0 },
   "ammo": "scguns:powder_and_ball",
   "damage": 10.0,
   "wear": 1,

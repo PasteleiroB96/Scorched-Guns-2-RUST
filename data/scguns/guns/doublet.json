@@ -1,4 +1,5 @@
 {
+  "shield": { "wear": 10, "disable_chance": 1.0 },
   "ammo": "scguns:grapeshot",
   "damage": 16.0,
   "wear": 1,

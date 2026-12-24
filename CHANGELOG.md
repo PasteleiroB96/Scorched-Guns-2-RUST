@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.2
+
+- Shields against bullets, decided by the mod from the bullet's direction: pistol costs 5 durability; musket 10 with a 25% chance to disable the shield for 5 s; hand cannon, blunderbuss and doublet 10 and always disable it. Paid once per shot, not per pellet (new `shield` block of a gun).
+- Not built or tested in game yet.
+
 ## 0.15.1
 
 - Bullets respect `/tick freeze` and `/tick step`: after the first segment they wait, shown as a short streak.
