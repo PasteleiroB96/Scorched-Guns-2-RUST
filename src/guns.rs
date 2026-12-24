@@ -156,6 +156,8 @@ struct Bullet {
     at: [f64; 3],
     velocity: [f64; 3],
     age: u32,
+    // O relogio do mundo quando a bala andou pela ultima vez: com o mundo parado (/tick freeze) ela espera.
+    clock: Option<i64>,
     // O dano de perto desta bala (o total do tiro dividido entre as pelotas).
     damage: f32,
 }
@@ -900,6 +902,7 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> bool {
             at: start,
             velocity: direction.map(|value| value * gun.speed),
             age: 0,
+            clock: None,
             damage: damage as f32,
         });
     }
@@ -1183,10 +1186,24 @@ pub fn server_tick(host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
     BULLETS.guard().extend(bullets);
 }
 
+// A bala parada no ar: um risco curto onde ela esta, reenviado a cada tick.
+fn show_still(host: &mut dyn ServerHost, level: LevelRef, bullet: &Bullet) {
+    let direction = normalize(bullet.velocity);
+    bullets::send(
+        host,
+        level,
+        Tracer {
+            from: std::array::from_fn(|axis| bullet.at[axis] - direction[axis] * 0.6),
+            to: bullet.at,
+            first: true,
+            hit_block: false,
+        },
+    );
+}
+
 // Um tick de voo: para na primeira parede (quebrando os blocos frageis) ou na primeira criatura do caminho. Devolve
 // se a bala continua.
 fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet) -> bool {
-    bullet.age += 1;
     let Some(player) = host.player(bullet.owner) else {
         return false;
     };
@@ -1197,6 +1214,14 @@ fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet) -> bool {
         return false;
     };
     let from = bullet.at;
+    // O primeiro trecho sai sempre; depois, so quando o relogio do mundo anda.
+    let clock = level.game_time(host);
+    if bullet.clock.is_some() && bullet.clock == clock {
+        show_still(host, level, bullet);
+        return true;
+    }
+    bullet.clock = clock;
+    bullet.age += 1;
     let mut to: [f64; 3] = std::array::from_fn(|axis| from[axis] + bullet.velocity[axis]);
     let mut wall = false;
     // Cada bloco fragil acertado quebra e o caminho e conferido de novo.
@@ -1223,7 +1248,9 @@ fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet) -> bool {
     let high = std::array::from_fn(|axis| from[axis].max(to[axis]) + 1.0);
     let mut target: Option<(f64, EntityRef)> = None;
     for entity in level.entities_in(host, low, high).unwrap_or_default() {
-        if host.living(entity).is_none() || entity.uuid(host) == Some(bullet.owner) {
+        // O atirador so e ignorado na saida do cano.
+        let own = bullet.age == 1 && entity.uuid(host) == Some(bullet.owner);
+        if host.living(entity).is_none() || own {
             continue;
         }
         let Some(corners) = entity.bounding_box(host) else {

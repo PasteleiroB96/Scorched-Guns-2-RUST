@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.1
+
+- Bullets respect `/tick freeze` and `/tick step`: after the first segment they wait, shown as a short streak.
+- A bullet can hit its own shooter after leaving the muzzle (first tick ignored).
+- Build fix in `bullets.rs` (`WorldQuad::new`).
+- Not built or tested in game yet.
+
 ## 0.15.0
 
 - Real bullets replace the arrows. The server flies each one itself (no entity): block and creature hits, damage falloff, fragile blocks breaking, no gravity by default (new optional `gravity` field of a gun).
