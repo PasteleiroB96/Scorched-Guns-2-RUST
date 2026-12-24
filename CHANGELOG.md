@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.4
+
+- Skeletons, zombies and pillagers (including modded ones, by entity type tag or name) pick up dropped guns when their main hand is empty, and drop them back on death. Infinite ammo. Skeletons: 64 blocks, perfect aim with lead, strong recoil. Zombies: 16 blocks, poor aim, no recoil. Pillagers: 40 blocks, good aim, no penalty.
+- Bullets keep flying after their shooter dies or leaves.
+- Not built or tested in game yet.
+
 ## 0.15.3
 
 - Flintlock pistol and hand cannon are held in third person with a custom one-arm pointing pose that follows the look pitch (`"pose": "point"` in the bone model; vanilla `spear` only aims with real spears); the long guns keep the loaded crossbow pose. Not tested in game yet.

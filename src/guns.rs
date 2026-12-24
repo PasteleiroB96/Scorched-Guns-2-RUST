@@ -5,6 +5,8 @@
 // dispersao; as outras soltam 1 bala. A arma leva a municao carregada dentro dela (custom_data.loaded)
 // e a tecla de recarga a enche com a do inventario. A bala quebra blocos frageis no caminho.
 
+pub mod mobs;
+
 use crate::animation;
 use crate::bullets::{self, Tracer};
 use mod_api::serde_json::{self, Value};
@@ -153,6 +155,8 @@ const SWEEP_STEP: f64 = 0.5;
 // Uma bala em voo, calculada pelo servidor (nao e uma entidade do jogo).
 struct Bullet {
     owner: u128,
+    // O mob que atirou (nada num tiro de jogador).
+    mob: Option<u32>,
     dimension: String,
     gun: Arc<Gun>,
     // De onde saiu (para a queda do dano) e de onde o rastro comeca (o cano).
@@ -782,7 +786,9 @@ fn send_burst(
 // de cada rajada. As que tem `delay` esperam na fila alguns ticks. O servidor as manda a quem esta perto.
 fn spawn_particles(
     host: &mut dyn ServerHost,
-    player: PlayerRef,
+    level: LevelRef,
+    // O jogador das rajadas atrasadas; sem ele (um mob) todas saem na hora.
+    player: Option<u128>,
     gun: &Gun,
     origin: [f64; 3],
     look: [f64; 3],
@@ -790,15 +796,12 @@ fn spawn_particles(
     if gun.particles.bursts.is_empty() {
         return;
     }
-    let Some(level) = player.level(host) else {
-        return;
-    };
     let muzzle = muzzle_point(origin, look, gun.particles.muzzle);
     for burst in &gun.particles.bursts {
         let at = muzzle_point(muzzle, look, burst.offset);
-        if burst.delay > 0 {
+        if let Some(player) = player.filter(|_| burst.delay > 0) {
             PENDING_PARTICLES.guard().push(PendingParticles {
-                player: player.uuid(),
+                player,
                 left: burst.delay,
                 name: burst.name.clone(),
                 at,
@@ -903,6 +906,7 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> bool {
         };
         BULLETS.guard().push(Bullet {
             owner: player.uuid(),
+            mob: None,
             dimension: dimension.clone(),
             gun: gun.clone(),
             origin: start,
@@ -930,7 +934,9 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> bool {
     let _ = player.set_item_cooldown(host, &gun.id, wait);
     sound(host, player, gun.sounds.fire(), gun.sounds.fire_volume(), 1.0);
     queue_shot_sounds(player.uuid(), &gun);
-    spawn_particles(host, player, &gun, pos, look);
+    if let Some(level) = player.level(host) {
+        spawn_particles(host, level, Some(player.uuid()), &gun, pos, look);
+    }
     true
 }
 
@@ -1187,6 +1193,7 @@ pub fn server_tick(host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
     tick_reloads(host);
     tick_shot_sounds(host);
     tick_pending_particles(host);
+    mobs::tick();
     let mut bullets = std::mem::take(&mut *BULLETS.guard());
     if bullets.is_empty() {
         return;
@@ -1269,13 +1276,8 @@ fn show_still(host: &mut dyn ServerHost, level: LevelRef, bullet: &Bullet) {
 // Um tick de voo: para na primeira parede (quebrando os blocos frageis) ou na primeira criatura do caminho. Devolve
 // se a bala continua.
 fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet) -> bool {
-    let Some(player) = host.player(bullet.owner) else {
-        return false;
-    };
-    if player.dimension(host).map(|dimension| dimension.to_string()) != Some(bullet.dimension.clone()) {
-        return false;
-    }
-    let Some(level) = player.level(host) else {
+    // A bala segue mesmo que quem atirou tenha morrido ou saido.
+    let Some(level) = host.level(&bullet.dimension) else {
         return false;
     };
     let from = bullet.at;
@@ -1347,7 +1349,10 @@ fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet) -> bool {
             send_burst(host, level, "minecraft:crit", to, 0.05, 0.1, 4, 0.0);
             return false;
         }
-        let owner = Some(player.entity());
+        let owner = match bullet.mob {
+            Some(mob) => host.entity(mob),
+            None => host.player(bullet.owner).map(|player| player.entity()),
+        };
         let damage = bullet.damage * falloff(&bullet.gun, distance(bullet.origin, to)) as f32;
         // Zera a espera de dano para cada pelota contar. O atirador como causador direto faz o empurrao (e o
         // escudo) valerem a partir dele.

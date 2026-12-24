@@ -101,6 +101,15 @@ impl Hooks for ScGuns {
         guns::server_tick(host, event);
     }
 
+    // Os mobs que pegam armas do chao e atiram com elas.
+    fn entity_tick_post(&self, host: &mut dyn ServerHost, event: &mut EntityTickPostEvent<'_>) {
+        guns::mobs::entity_tick(host, event);
+    }
+
+    fn living_death(&self, host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flow {
+        guns::mobs::death(host, event)
+    }
+
     // A pose de apontar das armas curtas.
     fn get_arm_pose(&self, host: &dyn ClientHost, event: &mut GetArmPoseEvent<'_>) -> Option<ArmPose> {
         poses::choose(host, event)
