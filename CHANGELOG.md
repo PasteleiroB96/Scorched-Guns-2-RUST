@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.0
+
+- Real bullets replace the arrows. The server flies each one itself (no entity): block and creature hits, damage falloff, fragile blocks breaking, no gravity by default (new optional `gravity` field of a gun).
+- Every client draws a tracer and a small dark bullet hole (10 s), and hears a flyby sound for bullets passing close.
+- Bullets no longer trigger projectile hooks of other mods, and only hit living entities (not boats, crystals or item frames).
+- Not built or tested in game yet.
+
 ## 0.14.1
 
 - First person arms on the other four guns: flintlock pistol, hand cannon, blunderbuss and doublet (data only, `arms` block and `idle` clip).

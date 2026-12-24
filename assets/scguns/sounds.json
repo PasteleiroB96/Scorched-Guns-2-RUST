@@ -1,4 +1,11 @@
 {
+  "bullet.flyby": {
+    "sounds": [
+      {
+        "name": "scguns:bullet/flyby1"
+      }
+    ]
+  },
   "item.blackpowder.fire": {
     "subtitle": "subtitle.scguns.fire",
     "sounds": [

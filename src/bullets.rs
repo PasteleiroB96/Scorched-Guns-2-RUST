@@ -1,0 +1,250 @@
+// As balas do mod: o servidor as calcula sozinho (sem entidade), e cada cliente desenha o rastro, as marcas de tiro
+// e toca o zunido a partir das mensagens que recebe.
+
+use crate::locks::MutexExt;
+use mod_api::*;
+use std::sync::Mutex;
+
+// Folga em volta da caixa do alvo, como a flecha do jogo tem.
+const HIT_MARGIN: f64 = 0.3;
+// Comprimento (blocos) e meia largura do rastro, e a cor dele (ARGB).
+const TRAIL_LENGTH: f64 = 4.0;
+const TRAIL_HALF: f64 = 0.025;
+const TRAIL_COLOR: u32 = 0xD0FF_E29A;
+// A marca de tiro: meio lado, cor e quanto dura (ticks).
+const HOLE_HALF: f64 = 0.055;
+const HOLE_COLOR: u32 = 0xE010_0C0A;
+const HOLE_TICKS: u32 = 200;
+const MAX_HOLES: usize = 128;
+// Ate onde o zunido se ouve, e a que distancia minima o trecho tem de ter comecado (para nao zunir no atirador).
+const FLYBY_RANGE: f64 = 2.5;
+const FLYBY_FROM: f64 = 5.0;
+
+// Um trecho do voo de uma bala, o que ela percorreu num tick.
+#[derive(Clone, Copy)]
+pub struct Tracer {
+    pub from: [f64; 3],
+    pub to: [f64; 3],
+    pub first: bool,
+    pub hit_block: bool,
+}
+
+impl PayloadCodec for Tracer {
+    fn encode(&self, writer: &mut PayloadWriter) {
+        for value in self.from.into_iter().chain(self.to) {
+            writer.finite_f64(value);
+        }
+        writer.bool(self.first);
+        writer.bool(self.hit_block);
+    }
+
+    fn decode(reader: &mut PayloadReader<'_>) -> Result<Self, PayloadDecodeError> {
+        let mut values = [0.0; 6];
+        for value in &mut values {
+            *value = reader.finite_f64()?;
+        }
+        let [a, b, c, d, e, f] = values;
+        Ok(Tracer {
+            from: [a, b, c],
+            to: [d, e, f],
+            first: reader.bool()?,
+            hit_block: reader.bool()?,
+        })
+    }
+
+    fn schema(_: &mut Vec<std::any::TypeId>) -> u64 {
+        payload_schema_leaf("scguns:tracer/1")
+    }
+}
+
+static MESSAGE: Mutex<Option<ToClient<Tracer>>> = Mutex::new(None);
+// No cliente: os trechos recem-chegados (e se ja foram ouvidos) e as marcas (ponto, normal, idade).
+static TRACERS: Mutex<Vec<(Tracer, bool)>> = Mutex::new(Vec::new());
+static HOLES: Mutex<Vec<([f64; 3], [f64; 3], u32)>> = Mutex::new(Vec::new());
+
+pub fn keep(message: ToClient<Tracer>) {
+    *MESSAGE.guard() = Some(message);
+}
+
+pub fn send(host: &mut dyn ServerHost, level: LevelRef, tracer: Tracer) {
+    if let Some(token) = MESSAGE.guard().as_ref() {
+        let _ = token.send_near(host, level, tracer.from, 96.0, None, &tracer);
+    }
+}
+
+pub fn received(tracer: Tracer) -> Result<(), String> {
+    if tracer.hit_block {
+        let mut holes = HOLES.guard();
+        if holes.len() >= MAX_HOLES {
+            holes.remove(0);
+        }
+        let normal = face_normal(tracer.to, sub(tracer.to, tracer.from));
+        holes.push((tracer.to, normal, 0));
+    }
+    TRACERS.guard().push((tracer, false));
+    Ok(())
+}
+
+// Um tick do cliente: toca o zunido dos trechos novos, descarta os ja mostrados e envelhece as marcas.
+pub fn client_tick(host: &mut dyn ClientHost) {
+    let ear = host.camera().map(|camera| camera.position);
+    let mut sound_at = None;
+    TRACERS.guard().retain_mut(|(tracer, seen)| {
+        if *seen {
+            return false;
+        }
+        *seen = true;
+        if let Some(ear) = ear {
+            let near = closest_point(tracer.from, tracer.to, ear);
+            if length(sub(near, ear)) < FLYBY_RANGE && length(sub(tracer.from, ear)) > FLYBY_FROM {
+                sound_at = Some(near);
+            }
+        }
+        true
+    });
+    if let Some(at) = sound_at {
+        let play = SoundPlay::at("scguns:bullet.flyby", SoundSource::Players, at);
+        let _ = host.play_local_sound(&play, 0);
+    }
+    HOLES.guard().retain_mut(|(_, _, age)| {
+        *age += 1;
+        *age < HOLE_TICKS
+    });
+}
+
+pub fn render(event: &mut RenderLevelStageEvent<'_>) {
+    if !matches!(event.stage, RenderLevelStage::AfterTranslucentBlocks) {
+        return;
+    }
+    let camera = event.view.camera;
+    let partial = f64::from(event.view.partial_tick);
+    let mut quads = Vec::new();
+    for (tracer, _) in TRACERS.guard().iter() {
+        let path = sub(tracer.to, tracer.from);
+        let total = length(path);
+        if total < 1e-6 {
+            continue;
+        }
+        let direction = scale(path, 1.0 / total);
+        let travelled = total * partial;
+        let head = add(tracer.from, scale(direction, travelled));
+        // No primeiro trecho o rastro nao passa para tras do cano.
+        let tail_length = if tracer.first {
+            travelled.min(TRAIL_LENGTH)
+        } else {
+            TRAIL_LENGTH
+        };
+        let tail = sub(head, scale(direction, tail_length));
+        let side = cross(direction, sub(camera, head));
+        let width = length(side);
+        if width < 1e-6 {
+            continue;
+        }
+        let side = scale(side, TRAIL_HALF / width);
+        quads.push(WorldQuad {
+            corners: [add(tail, side), sub(tail, side), sub(head, side), add(head, side)],
+            color: TRAIL_COLOR,
+            depth: WorldDepth::Tested,
+        });
+    }
+    for &(at, normal, _) in HOLES.guard().iter() {
+        let helper = if normal[1].abs() > 0.5 {
+            [1.0, 0.0, 0.0]
+        } else {
+            [0.0, 1.0, 0.0]
+        };
+        let right = scale(cross(helper, normal), HOLE_HALF);
+        let up = scale(cross(normal, right), 1.0);
+        // Um pouco para fora da face, para nao brigar com ela.
+        let center = add(at, scale(normal, 0.005));
+        quads.push(WorldQuad {
+            corners: [
+                add(sub(center, right), up),
+                sub(sub(center, right), up),
+                sub(add(center, right), up),
+                add(add(center, right), up),
+            ],
+            color: HOLE_COLOR,
+            depth: WorldDepth::Tested,
+        });
+    }
+    if !quads.is_empty() {
+        let _ = event.draw.quads(&quads);
+    }
+}
+
+fn add(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+
+fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn scale(a: [f64; 3], by: f64) -> [f64; 3] {
+    [a[0] * by, a[1] * by, a[2] * by]
+}
+
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+fn length(a: [f64; 3]) -> f64 {
+    (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt()
+}
+
+fn closest_point(from: [f64; 3], to: [f64; 3], point: [f64; 3]) -> [f64; 3] {
+    let path = sub(to, from);
+    let square = path[0] * path[0] + path[1] * path[1] + path[2] * path[2];
+    if square < 1e-12 {
+        return from;
+    }
+    let ahead = sub(point, from);
+    let t = (ahead[0] * path[0] + ahead[1] * path[1] + ahead[2] * path[2]) / square;
+    add(from, scale(path, t.clamp(0.0, 1.0)))
+}
+
+// A normal da face acertada: o eixo em que o ponto esta mais perto de um numero inteiro (a face de um bloco), virada
+// contra a direcao da bala.
+fn face_normal(at: [f64; 3], direction: [f64; 3]) -> [f64; 3] {
+    let gap = |axis: usize| {
+        if direction[axis].abs() < 1e-9 {
+            f64::MAX
+        } else {
+            (at[axis] - at[axis].round()).abs()
+        }
+    };
+    let mut best = 0;
+    for axis in 1..3 {
+        if gap(axis) < gap(best) {
+            best = axis;
+        }
+    }
+    let mut normal = [0.0; 3];
+    normal[best] = -direction[best].signum();
+    normal
+}
+
+// Onde o trecho `from`-`to` entra na caixa (com a folga), de 0 a 1, ou nada.
+pub fn hit_box(from: [f64; 3], to: [f64; 3], corners: [[f64; 3]; 2]) -> Option<f64> {
+    let (mut enter, mut exit) = (0.0_f64, 1.0_f64);
+    for axis in 0..3 {
+        let low = corners[0][axis] - HIT_MARGIN;
+        let high = corners[1][axis] + HIT_MARGIN;
+        let step = to[axis] - from[axis];
+        if step.abs() < 1e-12 {
+            if from[axis] < low || from[axis] > high {
+                return None;
+            }
+            continue;
+        }
+        let (a, b) = ((low - from[axis]) / step, (high - from[axis]) / step);
+        enter = enter.max(a.min(b));
+        exit = exit.min(a.max(b));
+    }
+    (enter <= exit).then_some(enter)
+}

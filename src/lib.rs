@@ -5,6 +5,7 @@ mod animation;
 mod bench;
 mod blueprint;
 mod blueprint_screen;
+mod bullets;
 mod guns;
 mod locks;
 mod particles;
@@ -94,22 +95,14 @@ impl Hooks for ScGuns {
         guns::compute_fov_modifier(host, event);
     }
 
-    // As flechas dos tiros quebram os blocos frageis por onde passam.
+    // As balas voam no tick do servidor.
     fn server_tick(&self, host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
         guns::server_tick(host, event);
     }
 
-    // As pelotas ferem o alvo por inteiro (zeram o tempo de espera de dano dele antes do dano).
-    fn hears_projectile_impacts(&self, _: &dyn Host, event: &mut HearsProjectileImpactsEvent) {
-        event.hears = true;
-    }
-
-    fn projectile_impact(
-        &self,
-        host: &mut dyn ServerHost,
-        event: &mut ProjectileImpactEvent<'_>,
-    ) -> Flow {
-        guns::impact(host, event)
+    // O rastro das balas e as marcas de tiro.
+    fn render_level_stage(&self, _: &dyn ClientHost, event: &mut RenderLevelStageEvent<'_>) {
+        bullets::render(event);
     }
 
     fn client_tick_post(&self, host: &mut dyn ClientHost, _: &mut ClientTickPostEvent) {
@@ -140,6 +133,11 @@ impl Hooks for ScGuns {
                 |value: VarInt, _: &mut dyn IPayloadContext| guns::recoiled(value.0),
             );
             guns::keep_recoil(recoil);
+            let tracer = view.play_to_client_typed::<bullets::Tracer>(
+                PayloadId("scguns:tracer".into()),
+                |value: bullets::Tracer, _: &mut dyn IPayloadContext| bullets::received(value),
+            );
+            bullets::keep(tracer);
             let reload = view.play_to_server_typed::<VarInt>(
                 PayloadId("scguns:reload".into()),
                 |_: VarInt, cx: &mut dyn IPayloadContext| guns::reload(cx),

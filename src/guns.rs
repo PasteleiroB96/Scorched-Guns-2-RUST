@@ -1,11 +1,12 @@
 // As armas: o clique esquerdo com uma arma na mao principal pede um tiro ao servidor, que confere tudo (a arma
-// na mao, o intervalo e a municao), gasta a municao e dispara uma flecha. A flecha e um projetil de verdade do
-// Minecraft: o motor cuida do voo, da gravidade, da colisao e do dano. As armas de Metralha (Canhao de Mao,
+// na mao, o intervalo e a municao), gasta a municao e dispara uma bala, calculada pelo proprio mod (veja bullets.rs),
+// sem usar flechas. As armas de Metralha (Canhao de Mao,
 // Bacamarte e Duplete) soltam varias pelotas por tiro, com o dano do tiro repartido entre elas e uma pequena
-// dispersao; as outras soltam 1 flecha. A arma leva a municao carregada dentro dela (custom_data.loaded)
-// e a tecla de recarga a enche com a do inventario. A flecha quebra blocos frageis no caminho.
+// dispersao; as outras soltam 1 bala. A arma leva a municao carregada dentro dela (custom_data.loaded)
+// e a tecla de recarga a enche com a do inventario. A bala quebra blocos frageis no caminho.
 
 use crate::animation;
+use crate::bullets::{self, Tracer};
 use mod_api::serde_json::{self, Value};
 use mod_api::*;
 use std::collections::BTreeMap;
@@ -33,12 +34,14 @@ struct Gun {
     rate: i32,
     magazine: u8,
     reload: i32,
-    // Quantas flechas saem por tiro (as pelotas) e a dispersao delas, em graus.
+    // Quantas balas saem por tiro (as pelotas) e a dispersao delas, em graus.
     pellets: u8,
     spread: f64,
     // A velocidade inicial da bala em blocos por tick e quantos ticks ela dura.
     speed: f64,
     life: u32,
+    // Quanto a bala cai, em blocos por tick a cada tick (0: voa reto, como no original).
+    gravity: f64,
     // A queda do dano com a distancia ate onde atirou: ate `falloff_start` blocos o dano e inteiro, dai cai em curva
     // ate `falloff_end` blocos e ali fica com `falloff_min` do dano.
     falloff_start: f64,
@@ -82,6 +85,7 @@ fn read_gun(id: &str, json: &Value) -> Gun {
         spread: number("spread", 0.0),
         speed: number("speed", 5.0).max(0.1),
         life: number("life", 40.0).max(1.0) as u32,
+        gravity: number("gravity", 0.0).clamp(0.0, 1.0),
         falloff_start: start,
         falloff_end: fall("end", 2000.0).max(start + 0.01),
         falloff_min: fall("min", 1.0),
@@ -125,37 +129,35 @@ pub fn register(event: &mut AddServerReloadListenersEvent<'_>) {
     }
 }
 
-// O dano da flecha do Minecraft e velocidade x dano base, entao o dano base e o dano da arma dividido pela
-// velocidade da arma. A gravidade da flecha fica ligada: a bala cai aos poucos e as armas nao alcancam longe.
-// O maximo de flechas por tiro, por seguranca.
+// O maximo de balas por tiro, por seguranca.
 const MAX_PELLETS: u8 = 32;
 
 // Mirando, a dispersao das pelotas fica esta parte do que seria.
 const AIM_SPREAD: f64 = 0.5;
-// A flecha sai um pouco a frente dos olhos, para nao nascer dentro do jogador.
+// A que distancia dos olhos ficam as particulas do tiro, antes do `muzzle` da arma.
 const MUZZLE: f64 = 0.8;
 
-// A flecha quebra blocos com dureza ate este valor (tocha 0, vidro 0,3, trilho 0,7), menos os da tag
-// scguns:bullet_unbreakable (terra, areia, folhas, plantas...). Blocos que a flecha atravessa, como tochas e
+// A bala quebra blocos com dureza ate este valor (tocha 0, vidro 0,3, trilho 0,7), menos os da tag
+// scguns:bullet_unbreakable (terra, areia, folhas, plantas...). Blocos que a bala atravessa, como tochas e
 // trilhos, so sao pegos porque o servidor confere o caminho dela a cada tick.
 const MAX_HARDNESS: f32 = 0.7;
 const BREAKABLE_EXCEPTIONS: &str = "scguns:bullet_unbreakable";
-// A distancia entre os pontos conferidos no caminho da flecha, em blocos.
+// A distancia entre os pontos conferidos no caminho da bala, em blocos.
 const SWEEP_STEP: f64 = 0.5;
 
-// Uma flecha de tiro que o servidor acompanha, para quebrar os blocos frageis por onde ela passa.
+// Uma bala em voo, calculada pelo servidor (nao e uma entidade do jogo).
 struct Bullet {
-    id: u32,
+    owner: u128,
     dimension: String,
     gun: Arc<Gun>,
-    // De onde a bala saiu, para a queda do dano com a distancia.
+    // De onde saiu (para a queda do dano) e de onde o rastro comeca (o cano).
     origin: [f64; 3],
-    last: [f64; 3],
+    muzzle: [f64; 3],
+    at: [f64; 3],
+    velocity: [f64; 3],
     age: u32,
-    // O dano que esta bala causa a uma criatura de perto (o total do tiro dividido entre as pelotas).
+    // O dano de perto desta bala (o total do tiro dividido entre as pelotas).
     damage: f32,
-    // Se a bala ja feriu alguem: no fim do tick ela some.
-    spent: bool,
 }
 
 static BULLETS: Mutex<Vec<Bullet>> = Mutex::new(Vec::new());
@@ -618,6 +620,7 @@ pub fn attack_key(
 pub fn client_tick(host: &mut dyn ClientHost) {
     animation::tick();
     track_eye(host);
+    bullets::client_tick(host);
     track_use(host);
     track_held(host);
     start_reload_clip(host);
@@ -766,7 +769,7 @@ fn send_burst(
     );
 }
 
-// Solta as particulas do tiro (o clarao e a fumaca da arma) onde a flecha nasce, mais o `muzzle` da arma e o `offset`
+// Solta as particulas do tiro (o clarao e a fumaca da arma) na frente do atirador, mais o `muzzle` da arma e o `offset`
 // de cada rajada. As que tem `delay` esperam na fila alguns ticks. O servidor as manda a quem esta perto.
 fn spawn_particles(
     host: &mut dyn ServerHost,
@@ -864,16 +867,18 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> bool {
         return false;
     }
 
-    // As flechas: nascem a frente dos olhos, na direcao do olhar (espalhada, se a arma tiver dispersao). O dano
-    // do tiro e dividido por igual entre elas. Se nenhuma sair, nada e gasto.
+    // As balas saem dos olhos (assim uma parede colada no jogador as segura), na direcao do olhar, espalhada se a
+    // arma tiver dispersao. O dano do tiro e dividido por igual entre elas. `pos`, a frente, e de onde saem as
+    // particulas.
+    let start = [eye[0], eye[1] - 0.1, eye[2]];
     let pos = [
-        eye[0] + look[0] * MUZZLE,
-        eye[1] - 0.1 + look[1] * MUZZLE,
-        eye[2] + look[2] * MUZZLE,
+        start[0] + look[0] * MUZZLE,
+        start[1] + look[1] * MUZZLE,
+        start[2] + look[2] * MUZZLE,
     ];
+    let muzzle = muzzle_point(pos, look, gun.particles.muzzle);
     let dimension = dimension.to_string();
     let pellets = gun.pellets.clamp(1, MAX_PELLETS);
-    let mut fired = 0;
     let damage = gun.damage / f64::from(pellets);
     let spread = if aiming {
         gun.spread * AIM_SPREAD
@@ -886,12 +891,17 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> bool {
         } else {
             look
         };
-        if fire_arrow(host, entity, &dimension, pos, direction, &gun, damage) {
-            fired += 1;
-        }
-    }
-    if fired == 0 {
-        return false;
+        BULLETS.guard().push(Bullet {
+            owner: player.uuid(),
+            dimension: dimension.clone(),
+            gun: gun.clone(),
+            origin: start,
+            muzzle,
+            at: start,
+            velocity: direction.map(|value| value * gun.speed),
+            age: 0,
+            damage: damage as f32,
+        });
     }
 
     // So depois do tiro sair e que a municao carregada e gasta, e a arma se desgasta. No Criativo a espera
@@ -912,51 +922,6 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> bool {
     true
 }
 
-// Cria uma flecha com o dono, o dano base e a velocidade da arma na direcao dada. O dono e o dano base ficam por
-// conta do motor, e a flecha nao pode ser recolhida (ninguem fabrica flechas atirando). Devolve se ela nasceu.
-fn fire_arrow(
-    host: &mut dyn ServerHost,
-    owner: EntityRef,
-    dimension: &str,
-    pos: [f64; 3],
-    direction: [f64; 3],
-    gun: &Arc<Gun>,
-    damage: f64,
-) -> bool {
-    let Some(id) = host.summon(dimension, "minecraft:arrow", pos, Compound::new()) else {
-        return false;
-    };
-    let Some(arrow) = host.entity(id) else {
-        return false;
-    };
-    let Some(projectile) = host.projectile(arrow) else {
-        return false;
-    };
-    let _ = arrow.set_velocity(
-        host,
-        [
-            direction[0] * gun.speed,
-            direction[1] * gun.speed,
-            direction[2] * gun.speed,
-        ],
-    );
-    let _ = projectile.set_owner(host, Some(owner));
-    let _ = projectile.set_base_damage(host, damage / gun.speed);
-    let _ = projectile.set_pickup(host, ArrowPickup::Disallowed);
-    BULLETS.guard().push(Bullet {
-        id,
-        dimension: dimension.to_string(),
-        gun: gun.clone(),
-        origin: pos,
-        last: pos,
-        age: 0,
-        damage: damage as f32,
-        spent: false,
-    });
-    true
-}
-
-// Uma direcao dentro de um cone de `degrees` graus em volta de `look` (um vetor de tamanho 1).
 fn scatter(look: [f64; 3], degrees: f64) -> [f64; 3] {
     let helper = if look[1].abs() < 0.99 {
         [0.0, 1.0, 0.0]
@@ -1202,7 +1167,7 @@ fn finish_reload(host: &mut dyn ServerHost, player: PlayerRef, gun: &Gun, slot: 
     }
 }
 
-// O tick do servidor: cada flecha de tiro tem o caminho conferido, e os blocos frageis nele se quebram.
+// O tick do servidor: cada bala anda o seu trecho.
 pub fn server_tick(host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
     if !matches!(event.phase, ServerTickPhase::ServerTickEnd { .. }) {
         return;
@@ -1214,39 +1179,95 @@ pub fn server_tick(host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
     if bullets.is_empty() {
         return;
     }
-    bullets.retain_mut(|bullet| follow(host, bullet));
+    bullets.retain_mut(|bullet| fly(host, bullet));
     BULLETS.guard().extend(bullets);
 }
 
-// Confere o que a flecha percorreu neste tick. Devolve se continua sendo acompanhada: nao quando ela some,
-// para (cravada num bloco) ou chega ao fim da vida da arma.
-fn follow(host: &mut dyn ServerHost, bullet: &mut Bullet) -> bool {
+// Um tick de voo: para na primeira parede (quebrando os blocos frageis) ou na primeira criatura do caminho. Devolve
+// se a bala continua.
+fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet) -> bool {
     bullet.age += 1;
-    let Some(arrow) = host.entity(bullet.id) else {
+    let Some(player) = host.player(bullet.owner) else {
         return false;
     };
-    if bullet.spent {
-        // A bala ja feriu alguem (o impacto foi cancelado e o dano, causado pelo mod): some.
-        let _ = arrow.discard(host);
+    if player.dimension(host).map(|dimension| dimension.to_string()) != Some(bullet.dimension.clone()) {
         return false;
     }
-    let Some(now) = arrow.position(host) else {
+    let Some(level) = player.level(host) else {
         return false;
     };
-    let Some(level) = host.level(&bullet.dimension) else {
+    let from = bullet.at;
+    let mut to: [f64; 3] = std::array::from_fn(|axis| from[axis] + bullet.velocity[axis]);
+    let mut wall = false;
+    // Cada bloco fragil acertado quebra e o caminho e conferido de novo.
+    for attempt in 0..8 {
+        let Some(hit) = level.clip(host, from, to, ClipBlock::Collider, ClipFluid::None) else {
+            // Um trecho fora do mundo carregado.
+            return false;
+        };
+        if hit.miss {
+            break;
+        }
+        if attempt < 7 && break_if_fragile(host, level, hit.block) {
+            continue;
+        }
+        to = hit.location;
+        wall = true;
+        break;
+    }
+    // Os frageis sem colisao (tochas, por exemplo).
+    if distance(from, to) > 0.0001 {
+        sweep(host, level, from, to);
+    }
+    let low = std::array::from_fn(|axis| from[axis].min(to[axis]) - 1.0);
+    let high = std::array::from_fn(|axis| from[axis].max(to[axis]) + 1.0);
+    let mut target: Option<(f64, EntityRef)> = None;
+    for entity in level.entities_in(host, low, high).unwrap_or_default() {
+        if host.living(entity).is_none() || entity.uuid(host) == Some(bullet.owner) {
+            continue;
+        }
+        let Some(corners) = entity.bounding_box(host) else {
+            continue;
+        };
+        if let Some(t) = bullets::hit_box(from, to, corners) {
+            if target.is_none_or(|(best, _)| t < best) {
+                target = Some((t, entity));
+            }
+        }
+    }
+    if let Some((t, _)) = target {
+        to = std::array::from_fn(|axis| from[axis] + (to[axis] - from[axis]) * t);
+        wall = false;
+    }
+    let first = bullet.age == 1;
+    bullets::send(
+        host,
+        level,
+        Tracer {
+            from: if first { bullet.muzzle } else { from },
+            to,
+            first,
+            hit_block: wall,
+        },
+    );
+    if let Some((_, victim)) = target {
+        let owner = Some(player.entity());
+        let damage = bullet.damage * falloff(&bullet.gun, distance(bullet.origin, to)) as f32;
+        // Zera a espera de dano para cada pelota contar. O atirador como causador direto faz o empurrao (e o
+        // escudo) valerem a partir dele.
+        let _ = victim.set_damage_cooldown_time(host, 0);
+        let _ = victim.hurt(host, "minecraft:arrow", damage, owner, owner);
+        send_burst(host, level, "minecraft:crit", to, 0.05, 0.1, 4, 0.0);
         return false;
-    };
-    let moved = distance(bullet.last, now);
-    if moved > 0.0001 && moved < 64.0 {
-        sweep(host, level, bullet.last, now);
     }
-    bullet.last = now;
-    let alive = moved > 0.0001 && bullet.age < bullet.gun.life;
-    if !alive {
-        // Uma bala parada ou no fim da vida nao fica cravada no bloco: some, para as flechas nao sujarem o mundo.
-        let _ = arrow.discard(host);
+    if wall {
+        send_burst(host, level, "minecraft:smoke", to, 0.03, 0.01, 3, 0.0);
+        let _ = level.play_sound(host, "minecraft:block.stone.hit", to, SoundSource::Players, 0.7, 1.2);
+        return false;
     }
-    alive
+    bullet.at = to;
+    bullet.velocity[1] -= bullet.gun.gravity;
+    bullet.age < bullet.gun.life
 }
 
 fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -1255,7 +1276,7 @@ fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
 }
 
 // Confere os blocos ao longo do caminho, de SWEEP_STEP em SWEEP_STEP, e um pouco alem do fim: o bloco onde a
-// flecha parou (vidro, Glowstone...) fica logo depois do ponto em que ela foi detida.
+// bala parou (vidro, Glowstone...) fica logo depois do ponto em que ela foi detida.
 fn sweep(host: &mut dyn ServerHost, level: LevelRef, from: [f64; 3], to: [f64; 3]) {
     let length = distance(from, to);
     let dir = [
@@ -1284,78 +1305,29 @@ fn sweep(host: &mut dyn ServerHost, level: LevelRef, from: [f64; 3], to: [f64; 3
 }
 
 // Quebra o bloco se for fragil: nao e ar nem planta solta, a dureza e baixa e ele nao esta na tag de excecoes.
-fn break_if_fragile(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) {
+fn break_if_fragile(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> bool {
     let Some(state) = level.block_state(host, pos) else {
-        return;
+        return false;
     };
     {
         let facts = host.block_states();
         if facts.replaceable(state) != Some(false) {
-            return;
+            return false;
         }
         match facts.destroy_speed(state) {
             Some(hardness) if (0.0..=MAX_HARDNESS).contains(&hardness) => {}
-            _ => return,
+            _ => return false,
         }
     }
     let Some(key) = level.block(host, pos) else {
-        return;
+        return false;
     };
     // So quebra com certeza de que o bloco nao esta na lista de excecoes (se a tag nao estiver disponivel, nao quebra).
     if host.block_in_tag(key, BREAKABLE_EXCEPTIONS) != Some(false) {
-        return;
+        return false;
     }
     let _ = level.destroy_block(host, pos, true, None, false);
-}
-
-// O impacto de uma bala em uma criatura. O jogo reune os impactos do tick e roda este aviso para todos, em
-// sequencia, so depois aplicando os danos: zerar o tempo de espera de dano aqui nao adiantaria, porque as
-// 18 pelotas ainda feririam uma por vez com a espera de volta (so a primeira valeria). Entao o mod causa o dano
-// de cada bala aqui mesmo, zerando a espera antes, e cancela o impacto para a flecha nao ferir de novo. O dano cai
-// com a distancia ate onde o tiro saiu. A flecha some no fim do tick. (Uma bala que acerta um jogador nao passa por
-// aqui e fere como uma flecha comum, sem a queda do dano.)
-pub fn impact(host: &mut dyn ServerHost, event: &mut ProjectileImpactEvent<'_>) -> Flow {
-    // So os acertos em criaturas: um bloco segue o caminho normal.
-    let Some(target) = event.entity else {
-        return Flow::Continue;
-    };
-    let (gun, origin, damage, already) = {
-        let mut bullets = BULLETS.guard();
-        let Some(bullet) = bullets.iter_mut().find(|bullet| bullet.id == event.projectile) else {
-            return Flow::Continue;
-        };
-        let already = bullet.spent;
-        bullet.spent = true;
-        (bullet.gun.clone(), bullet.origin, bullet.damage, already)
-    };
-    if already {
-        // O impacto repetido de uma bala que ja feriu: nao fere de novo.
-        return Flow::Cancel;
-    }
-    let Some(victim) = host.entity(target) else {
-        return Flow::Cancel;
-    };
-    let arrow = host.entity(event.projectile);
-    let owner = if event.owner == 0 {
-        None
-    } else {
-        host.entity(event.owner)
-    };
-    let reach = arrow
-        .and_then(|arrow| arrow.position(host))
-        .map_or(0.0, |at| distance(origin, at));
-    let _ = victim.set_damage_cooldown_time(host, 0);
-    // O empurrao: o jogo empurra para onde a flecha do golpe voava, e cada pelota voa num angulo um pouco diferente,
-    // entao o mob era empurrado para varios lados. Com o atirador como causador direto o empurrao sai do atirador
-    // (como num golpe corpo a corpo), igual para todas as pelotas. Sem atirador, volta a ser a flecha.
-    let _ = victim.hurt(
-        host,
-        "minecraft:arrow",
-        damage * falloff(&gun, reach) as f32,
-        owner.or(arrow),
-        owner,
-    );
-    Flow::Cancel
+    true
 }
 
 // A parte do dano que sobra a esta distancia (em blocos): tudo ate `falloff_start`, `falloff_min` a partir de
