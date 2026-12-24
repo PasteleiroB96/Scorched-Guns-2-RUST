@@ -49,7 +49,7 @@ pub struct Burst {
     // Quantos ticks depois do tiro a rajada sai, e o deslocamento dela em relacao ao ponto do cano.
     pub delay: i32,
     pub offset: [f64; 3],
-    // Raio de um anel horizontal em volta dos olhos do atirador; 0 = rajada comum no cano.
+    // Raio de um anel horizontal em volta do ponto do cano; 0 = rajada comum.
     pub ring: f64,
 }
 
@@ -99,7 +99,7 @@ fn burst(entry: &Value) -> Option<Burst> {
     })
 }
 
-// Uma particula do anel, com as contas do original: o deslocamento em relacao aos olhos e a velocidade.
+// Uma particula do anel, com as contas do original: o deslocamento em relacao ao cano e a velocidade.
 // `rolls` sao sorteios de 0 a 1.
 pub fn ring_particle(ring: f64, spread: f64, rolls: [f64; 6]) -> ([f64; 3], [f64; 3]) {
     let [turn, reach, up, side, ahead, fast] = rolls;

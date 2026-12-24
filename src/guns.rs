@@ -559,6 +559,7 @@ pub fn render_hand(host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) -
             side,
             equip,
             partial,
+            host.local_player_arm_skin(),
         ) {
             return Flow::Cancel;
         }
@@ -773,7 +774,6 @@ fn spawn_particles(
     gun: &Gun,
     origin: [f64; 3],
     look: [f64; 3],
-    eye: [f64; 3],
 ) {
     if gun.particles.bursts.is_empty() {
         return;
@@ -783,9 +783,7 @@ fn spawn_particles(
     };
     let muzzle = muzzle_point(origin, look, gun.particles.muzzle);
     for burst in &gun.particles.bursts {
-        // O anel de fumaca fica em volta dos olhos, como no original; o resto sai do cano.
-        let center = if burst.ring > 0.0 { eye } else { muzzle };
-        let at = muzzle_point(center, look, burst.offset);
+        let at = muzzle_point(muzzle, look, burst.offset);
         if burst.delay > 0 {
             PENDING_PARTICLES.guard().push(PendingParticles {
                 player: player.uuid(),
@@ -910,7 +908,7 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> bool {
     let _ = player.set_item_cooldown(host, &gun.id, wait);
     sound(host, player, gun.sounds.fire(), gun.sounds.fire_volume(), 1.0);
     queue_shot_sounds(player.uuid(), &gun);
-    spawn_particles(host, player, &gun, pos, look, eye);
+    spawn_particles(host, player, &gun, pos, look);
     true
 }
 

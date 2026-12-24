@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.0
+
+- First person arms, on the musket only for now: the player's arm and sleeve (own skin, wide or slim) are drawn at the `left_arm` and `right_arm` bones with the original scale and offset (new `arms` block of the bone model), and follow the clips. An `idle` clip gives their rest pose.
+- The smoke ring is now centered on the muzzle, in front of the shooter, instead of around the eyes.
+- Not built or tested in game yet.
+
 ## 0.13.3
 
 - First person muzzle flash is now drawn with the gun (new `flash` block in each bone model), at full brightness, with a random roll and mirroring, using the original `muzzle_flash_1` texture. It follows the camera instead of staying in the world. The shooter's own flash particle is hidden once the drawn one works; other players and F5 still see the particle.

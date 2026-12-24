@@ -116,6 +116,9 @@ struct Model {
     rotation_signs: [f32; 3],
     // O clarao do cano, desenhado junto com a arma (o bloco `flash` do modelo).
     flash: Option<Flash>,
+    // Os ossos onde os bracos do jogador sao desenhados (o bloco `arms` do modelo), cada um com o pivo na unidade da
+    // geometria original.
+    arms: Vec<(String, [f32; 3])>,
 }
 
 // O clarao do cano: o osso que ele acompanha, o centro (no espaco do modelo, 0 a 16 por lado), o lado do quadrado
@@ -556,13 +559,20 @@ fn sample(keys: &[Key], time: f32, default: [f32; 3]) -> [f32; 3] {
 // As poses dos ossos no clipe em curso, por nome do osso (vazio se nao ha clipe desta arma tocando).
 fn current_poses(gun: &str, partial: f32) -> BTreeMap<String, BonePose> {
     let mut poses = BTreeMap::new();
+    let clips = CLIPS.read_guard();
+    let Some(clips) = clips.get(gun) else {
+        return poses;
+    };
+    // O clipe `idle` e o repouso (os bracos); o clipe que estiver tocando passa por cima.
+    if let Some(idle) = clips.get("idle") {
+        add_poses(&mut poses, idle, 0.0);
+    }
     let play = match CLIP_PLAY.guard().as_ref() {
         Some(play) if play.gun == gun => play.clone(),
         _ => return poses,
     };
     let seconds = (now(partial) - play.start).max(0.0) / 20.0 * play.speed;
-    let clips = CLIPS.read_guard();
-    let Some(clip) = clips.get(gun).and_then(|clips| clips.get(&play.name)) else {
+    let Some(clip) = clips.get(&play.name) else {
         return poses;
     };
     if seconds >= clip.length {
@@ -570,6 +580,11 @@ fn current_poses(gun: &str, partial: f32) -> BTreeMap<String, BonePose> {
         *CLIP_PLAY.guard() = None;
         return poses;
     }
+    add_poses(&mut poses, clip, seconds);
+    poses
+}
+
+fn add_poses(poses: &mut BTreeMap<String, BonePose>, clip: &Clip, seconds: f32) {
     for (bone, tracks) in &clip.bones {
         poses.insert(
             bone.clone(),
@@ -580,7 +595,6 @@ fn current_poses(gun: &str, partial: f32) -> BTreeMap<String, BonePose> {
             },
         );
     }
-    poses
 }
 
 // Le uma lista de quadros-chave: cada um e `[tempo, x, y, z, 1 se a curva e suave]`.
@@ -756,6 +770,18 @@ fn read_model(json: &Value) -> Option<Model> {
             .unwrap_or(1.0) as f32,
         rotation_signs: read_triple(json, "rotation_signs", [-1.0, -1.0, 1.0]),
         flash: read_flash(json),
+        arms: json
+            .get("arms")
+            .and_then(Value::as_object)
+            .map(|arms| {
+                arms.keys()
+                    .map(|name| {
+                        let pivot = read_triple(&json["arms"], name, [0.0; 3]);
+                        (name.clone(), pivot)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
     })
 }
 
@@ -777,6 +803,7 @@ pub fn draw_model(
     side: f32,
     equip: f32,
     partial: f32,
+    skin: Option<(&str, bool)>,
 ) -> bool {
     let models = MODELS.read_guard();
     let Some(model) = models.get(gun) else {
@@ -795,13 +822,24 @@ pub fn draw_model(
     for &root in &model.roots {
         drew |= draw_bone(draw, model, &poses, root);
     }
+    if let Some((sprite, slim)) = skin {
+        for (name, pivot) in &model.arms {
+            for &root in &model.roots {
+                at_bone(draw, model, &poses, root, name, &mut |draw, bone| {
+                    draw_arm(draw, model, bone, *pivot, name.starts_with("left"), sprite, slim)
+                });
+            }
+        }
+    }
     // O clarao vai por ultimo: a luz maxima dele vale para tudo que for desenhado depois.
     if let Some(flash) = &model.flash {
         if let Some(live) = LIVE_FLASH.guard().as_ref().filter(|live| live.gun == gun) {
             // Cresce de metade ate o tamanho inteiro enquanto dura.
             let grow = 0.5 + 0.5 * ((live.age as f32 + partial) / FLASH_TICKS as f32).clamp(0.0, 1.0);
             for &root in &model.roots {
-                draw_flash(draw, model, &poses, root, flash, live, grow);
+                at_bone(draw, model, &poses, root, &flash.bone, &mut |draw, _| {
+                    draw_flash(draw, model, flash, live, grow)
+                });
             }
         }
     }
@@ -845,35 +883,125 @@ fn push_bone(
     draw.translate([-pivot[0], -pivot[1], -pivot[2]]);
 }
 
-// Desce ate o osso do clarao, empilhando as mesmas poses dos pais, e desenha o quadrado nele.
-fn draw_flash(
+// Desce pela arvore ate o osso `name`, empilhando as mesmas poses do desenho, e chama `action` nele.
+fn at_bone(
     draw: &mut dyn BlockEntityDrawContext,
     model: &Model,
     poses: &BTreeMap<String, BonePose>,
     index: usize,
+    name: &str,
+    action: &mut dyn FnMut(&mut dyn BlockEntityDrawContext, &Bone),
+) {
+    let bone = &model.bones[index];
+    push_bone(draw, model, poses, index);
+    if bone.name == name {
+        action(draw, bone);
+    }
+    for &child in &bone.children {
+        at_bone(draw, model, poses, child, name, action);
+    }
+    draw.pop();
+}
+
+fn draw_flash(
+    draw: &mut dyn BlockEntityDrawContext,
+    model: &Model,
     flash: &Flash,
     live: &LiveFlash,
     grow: f32,
 ) {
-    let bone = &model.bones[index];
-    push_bone(draw, model, poses, index);
-    if bone.name == flash.bone {
-        let center = flash.position.map(|value| value / 16.0);
-        let half = flash.size * model.geo_scale * grow / 2.0;
-        let uv = if live.mirrored {
-            [16.0, 0.0, 0.0, 16.0]
-        } else {
-            [0.0, 0.0, 16.0, 16.0]
-        };
-        draw.set_light(FULL_LIGHT);
-        if draw.quad(&flash.sprite, flash_corners(center, half, live.angle), uv, 0xFFFFFF) {
-            FLASH_WORKS.store(true, AtomicOrdering::Relaxed);
+    let center = flash.position.map(|value| value / 16.0);
+    let half = flash.size * model.geo_scale * grow / 2.0;
+    let uv = if live.mirrored {
+        [16.0, 0.0, 0.0, 16.0]
+    } else {
+        [0.0, 0.0, 16.0, 16.0]
+    };
+    draw.set_light(FULL_LIGHT);
+    if draw.quad(&flash.sprite, flash_corners(center, half, live.angle), uv, 0xFFFFFF) {
+        FLASH_WORKS.store(true, AtomicOrdering::Relaxed);
+    }
+}
+
+// Os numeros do original para cada braco do jogador: a escala e o deslocamento (em blocos) aplicados antes dele.
+const RIGHT_ARM: ([f32; 3], [f32; 3]) = ([0.66, 0.78, 0.66], [0.25, -0.1, 0.1625]);
+const LEFT_ARM: ([f32; 3], [f32; 3]) = ([0.66, 0.79, 0.66], [-0.25, -0.1, 0.1625]);
+
+// O braco e a manga do jogador no osso `bone`, cujo pivo na geometria original e `pivot` (em unidades dela).
+fn draw_arm(
+    draw: &mut dyn BlockEntityDrawContext,
+    model: &Model,
+    bone: &Bone,
+    pivot: [f32; 3],
+    left: bool,
+    sprite: &str,
+    slim: bool,
+) {
+    let (scale, shift) = if left { LEFT_ARM } else { RIGHT_ARM };
+    let pivot = pivot.map(|value| value / 16.0);
+    draw.push();
+    draw.translate(bone.pivot.map(|value| value / 16.0));
+    draw.scale([model.geo_scale; 3]);
+    draw.translate(std::array::from_fn(|axis| {
+        scale[axis] * (pivot[axis] + shift[axis]) - pivot[axis]
+    }));
+    draw.scale(scale);
+    // A caixa do braco do jogador, em texels, como no modelo do jogo.
+    let width = if slim { 3.0 } else { 4.0 };
+    let x = if left {
+        -1.0
+    } else if slim {
+        -2.0
+    } else {
+        -3.0
+    };
+    let (skin, sleeve) = if left {
+        ([32.0, 48.0], [48.0, 48.0])
+    } else {
+        ([40.0, 16.0], [40.0, 32.0])
+    };
+    for (texture, inflate) in [(skin, 0.0), (sleeve, 0.25)] {
+        for (corners, uv) in arm_faces([x, -2.0, -2.0], [width, 12.0, 4.0], texture, inflate) {
+            draw.quad(sprite, corners, uv, 0xFFFFFF);
         }
     }
-    for &child in &bone.children {
-        draw_flash(draw, model, poses, child, flash, live, grow);
-    }
     draw.pop();
+}
+
+// As seis faces de uma caixa de entidade (posicao e tamanho em texels, `texture` o canto dela na skin de 64x64): os
+// cantos em blocos, na ordem de `quad`, e o UV (16 por lado), como o `ModelPart.Cube` do jogo monta.
+fn arm_faces(
+    from: [f32; 3],
+    size: [f32; 3],
+    texture: [f32; 2],
+    inflate: f32,
+) -> [([[f32; 3]; 4], [f32; 4]); 6] {
+    let [x0, y0, z0] = from.map(|value| (value - inflate) / 16.0);
+    let [x1, y1, z1]: [f32; 3] =
+        std::array::from_fn(|axis| (from[axis] + size[axis] + inflate) / 16.0);
+    let [w, h, d] = size;
+    let [u, v] = texture;
+    let (u0, u1, u2) = (u, u + d, u + d + w);
+    let (u3, u4, u5) = (u2 + w, u2 + d, u2 + d + w);
+    let (v0, v1, v2) = (v, v + d, v + d + h);
+    let a = [x0, y0, z0];
+    let b = [x1, y0, z0];
+    let c = [x1, y1, z0];
+    let e = [x0, y1, z0];
+    let f = [x0, y0, z1];
+    let g = [x1, y0, z1];
+    let i = [x1, y1, z1];
+    let j = [x0, y1, z1];
+    [
+        ([g, f, a, b], [u1, v0, u2, v1]),
+        ([c, e, j, i], [u2, v1, u3, v0]),
+        ([a, f, j, e], [u0, v1, u1, v2]),
+        ([b, a, e, c], [u1, v1, u2, v2]),
+        ([g, b, c, i], [u2, v1, u4, v2]),
+        ([f, g, i, j], [u4, v1, u5, v2]),
+    ]
+    // O jogo da o canto de cima a direita ao primeiro vertice; `quad` comeca no de cima a esquerda.
+    .map(|([p, q, r, s], uv)| ([q, r, s, p], uv.map(|value| value / 4.0)))
 }
 
 // Desenha um osso e os filhos dele. Com a pose de um clipe, o osso se desloca e gira em torno do pivo dele (e escala),
