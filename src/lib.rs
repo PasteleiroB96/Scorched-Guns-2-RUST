@@ -116,6 +116,14 @@ impl Hooks for ScGuns {
         guns::mobs::death(host, event)
     }
 
+    fn register_texture_atlases(
+        &self,
+        _: &RegistrationContext,
+        event: &mut RegisterTextureAtlasesEvent<'_>,
+    ) {
+        illager::atlas(event.atlases);
+    }
+
     // Os bracos retos do Pillager com uma arma do mod.
     fn render_living_pre(
         &self,

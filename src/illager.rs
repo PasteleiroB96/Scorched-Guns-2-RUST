@@ -11,11 +11,21 @@ use std::sync::Mutex;
 // Quem foi desenhado com os bracos do mod neste quadro: a arma original dele nao aparece.
 static POSED: Mutex<BTreeSet<u32>> = Mutex::new(BTreeSet::new());
 
-// O nome da textura no atlas, com e sem o namespace.
-const TEXTURES: [&str; 2] = ["entity/illager/pillager", "minecraft:entity/illager/pillager"];
+// O desenho dos mods so enxerga o atlas da interface; `assets/scguns/atlases/illager.json` poe nele a textura do
+// proprio jogo, com este nome.
+const TEXTURE: &str = "scguns:gui/atlases/illager/scguns/pillager";
 // A escala com que o jogo desenha os illagers, e a altura da origem do modelo.
 const SCALE: f32 = 0.9375;
 const HEIGHT: f32 = 1.501;
+
+pub fn atlas(atlases: &mut Vec<TextureAtlasRegistration>) {
+    if let Ok(id) = Identifier::parse("scguns:illager") {
+        atlases.push(TextureAtlasRegistration {
+            atlas: id.clone(),
+            definition: id,
+        });
+    }
+}
 
 pub fn pre(host: &dyn ClientHost, event: &mut RenderLivingPreEvent<'_>) {
     let mob = event.entity;
@@ -59,9 +69,7 @@ pub fn pre(host: &dyn ClientHost, event: &mut RenderLivingPreEvent<'_>) {
             if mirrored {
                 uv.swap(0, 2);
             }
-            drew |= TEXTURES
-                .iter()
-                .any(|texture| draw.quad(texture, corners, uv, 0xFFFFFF));
+            drew |= draw.quad(TEXTURE, corners, uv, 0xFFFFFF);
         }
         // A arma vai na mao direita, como a camada de item do jogo a coloca. So depois de o braco aparecer.
         if !mirrored && drew {
