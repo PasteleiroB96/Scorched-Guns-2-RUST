@@ -248,7 +248,7 @@ fn gun_for(host: &dyn Host, stack: &ItemStack) -> Option<Arc<Gun>> {
 }
 
 // A id da arma de um item (no cliente): uma das armas que as animacoes conhecem.
-fn gun_id(host: &dyn Host, stack: &ItemStack) -> Option<String> {
+pub fn gun_id(host: &dyn Host, stack: &ItemStack) -> Option<String> {
     animation::find_gun(|id| {
         Identifier::parse(id)
             .ok()

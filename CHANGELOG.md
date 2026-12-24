@@ -2,7 +2,7 @@
 
 ## 0.15.3
 
-- Flintlock pistol and hand cannon are held in third person with the one-arm spear pose (`arm_pose`); the long guns keep the loaded crossbow pose. Not tested in game yet.
+- Flintlock pistol and hand cannon are held in third person with a custom one-arm pointing pose that follows the look pitch (`"pose": "point"` in the bone model; vanilla `spear` only aims with real spears); the long guns keep the loaded crossbow pose. Not tested in game yet.
 
 ## 0.15.2
 

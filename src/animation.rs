@@ -119,6 +119,8 @@ struct Model {
     // Os ossos onde os bracos do jogador sao desenhados (o bloco `arms` do modelo), cada um com o pivo na unidade da
     // geometria original.
     arms: Vec<(String, [f32; 3])>,
+    // Se em terceira pessoa o braco fica esticado, apontando (`"pose": "point"`).
+    points: bool,
 }
 
 // O clarao do cano: o osso que ele acompanha, o centro (no espaco do modelo, 0 a 16 por lado), o lado do quadrado
@@ -165,6 +167,10 @@ fn tick_flash() {
             *live = None;
         }
     }
+}
+
+pub fn points_arm(gun: &str) -> bool {
+    MODELS.read_guard().get(gun).is_some_and(|model| model.points)
 }
 
 // Se o clarao desta arma sai desenhado na mao (o modelo tem `flash` e o desenho ja funcionou).
@@ -770,6 +776,7 @@ fn read_model(json: &Value) -> Option<Model> {
             .unwrap_or(1.0) as f32,
         rotation_signs: read_triple(json, "rotation_signs", [-1.0, -1.0, 1.0]),
         flash: read_flash(json),
+        points: json.get("pose").and_then(Value::as_str) == Some("point"),
         arms: json
             .get("arms")
             .and_then(Value::as_object)

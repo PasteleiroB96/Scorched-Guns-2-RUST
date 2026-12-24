@@ -9,6 +9,7 @@ mod bullets;
 mod guns;
 mod locks;
 mod particles;
+mod poses;
 mod sounds;
 
 use mod_api::*;
@@ -100,6 +101,15 @@ impl Hooks for ScGuns {
         guns::server_tick(host, event);
     }
 
+    // A pose de apontar das armas curtas.
+    fn get_arm_pose(&self, host: &dyn ClientHost, event: &mut GetArmPoseEvent<'_>) -> Option<ArmPose> {
+        poses::choose(host, event)
+    }
+
+    fn arm_pose_transform(&self, _: &dyn ClientHost, event: &mut ArmPoseTransformEvent<'_>) {
+        poses::apply(event);
+    }
+
     // O rastro das balas e as marcas de tiro.
     fn render_level_stage(&self, _: &dyn ClientHost, event: &mut RenderLevelStageEvent<'_>) {
         bullets::render(event);
@@ -113,6 +123,7 @@ impl Hooks for ScGuns {
     fn register(&self, registrar: &mut dyn Registrar, _: &RegistrationContext) {
         // As chaves das particulas do tiro: o jogo so as resolve aqui, no registro.
         guns::register_particles(registrar);
+        poses::register(registrar);
         // A mensagem do botao "Definir receita" da tela do Projeto Antigo (cliente para servidor).
         // E a do clique esquerdo com uma arma, que pede o tiro ao servidor.
         {
