@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.1
+
+- First person arms on the other four guns: flintlock pistol, hand cannon, blunderbuss and doublet (data only, `arms` block and `idle` clip).
+
 ## 0.14.0
 
 - First person arms, on the musket only for now: the player's arm and sleeve (own skin, wide or slim) are drawn at the `left_arm` and `right_arm` bones with the original scale and offset (new `arms` block of the bone model), and follow the clips. An `idle` clip gives their rest pose.
