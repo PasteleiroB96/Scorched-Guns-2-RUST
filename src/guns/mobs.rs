@@ -301,6 +301,35 @@ fn fight(
     if style.error > 0.0 {
         look = scatter(look, style.error);
     }
+    fire(host, entity, id, dimension, level, gun, eye, look);
+    if style.kick > 0.0 {
+        let _ = entity.push(
+            host,
+            [-look[0] * style.kick, 0.25, -look[2] * style.kick],
+        );
+    }
+    state.rounds = state.rounds.saturating_sub(1);
+    if state.rounds == 0 {
+        state.rounds = gun.magazine;
+        state.wait = gun.reload;
+    } else {
+        state.wait = gun.rate.max(10);
+    }
+}
+
+// Um tiro de quem nao e jogador: as balas, o som e as particulas.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn fire(
+    host: &mut dyn ServerHost,
+    entity: EntityRef,
+    id: u32,
+    dimension: &str,
+    level: LevelRef,
+    gun: &Arc<Gun>,
+    eye: [f64; 3],
+    look: [f64; 3],
+) {
+    let start = [eye[0], eye[1] - 0.1, eye[2]];
     let pos = std::array::from_fn(|axis| start[axis] + look[axis] * MUZZLE);
     let muzzle = muzzle_point(pos, look, gun.particles.muzzle);
     let Some(uuid) = entity.uuid(host) else {
@@ -338,19 +367,6 @@ fn fight(
         1.0,
     );
     spawn_particles(host, level, None, gun, pos, look);
-    if style.kick > 0.0 {
-        let _ = entity.push(
-            host,
-            [-look[0] * style.kick, 0.25, -look[2] * style.kick],
-        );
-    }
-    state.rounds = state.rounds.saturating_sub(1);
-    if state.rounds == 0 {
-        state.rounds = gun.magazine;
-        state.wait = gun.reload;
-    } else {
-        state.wait = gun.rate.max(10);
-    }
 }
 
 // O jogador em Sobrevivencia ou Aventura mais proximo que o mob consegue ver.

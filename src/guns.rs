@@ -5,6 +5,7 @@
 // dispersao; as outras soltam 1 bala. A arma leva a municao carregada dentro dela (custom_data.loaded)
 // e a tecla de recarga a enche com a do inventario. A bala quebra blocos frageis no caminho.
 
+pub mod mannequin;
 pub mod mobs;
 
 use crate::animation;
@@ -1198,6 +1199,7 @@ pub fn server_tick(host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
     tick_shot_sounds(host);
     tick_pending_particles(host);
     mobs::tick();
+    mannequin::tick(host);
     let mut bullets = std::mem::take(&mut *BULLETS.guard());
     if bullets.is_empty() {
         return;

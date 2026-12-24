@@ -101,6 +101,15 @@ impl Hooks for ScGuns {
         guns::server_tick(host, event);
     }
 
+    // O clique no Manequim, para testar as armas.
+    fn entity_interact_specific(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut EntityInteractSpecificEvent<'_>,
+    ) -> Flow {
+        guns::mannequin::click(host, event)
+    }
+
     // Os mobs que pegam armas do chao e atiram com elas.
     // Sem isto o jogo nao avisa o tick de nenhuma entidade.
     fn entity_tick_listened(&self, _: &mut dyn ServerHost, event: &mut EntityTickListenedEvent) {

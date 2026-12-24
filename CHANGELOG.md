@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.7
+
+- Test dummy: a `minecraft:mannequin` holding a gun fires once at the nearest player when right-clicked with an empty hand; sneaking toggles continuous fire.
+- Not built or tested in game yet.
+
 ## 0.15.6
 
 - Third person: all five guns sit 3 units higher and 4 units further forward (`display` of the item models). Not tested in game yet.
