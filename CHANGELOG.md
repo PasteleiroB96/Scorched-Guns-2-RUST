@@ -2,7 +2,7 @@
 
 ## 0.15.5
 
-- A pillager holding a gun shows straight arms (the vanilla loaded crossbow angles): the mod hides its arms and held item and draws them itself.
+- A pillager holding a gun now holds a real crossbow that looks like the gun (`item_model`), so the game itself raises its arms; its crossbow goal is removed, and it drops the original gun on death.
 - Fixed the fast up and down head movement of armed mobs: they now look at the target's eyes, as the game's own look goals do.
 - Not built or tested in game yet.
 

@@ -240,13 +240,17 @@ pub fn keep_reload(reload: ToServer<VarInt>) {
 
 // A arma lida dos dados para o item na mao, se for uma delas (no servidor).
 fn gun_for(host: &dyn Host, stack: &ItemStack) -> Option<Arc<Gun>> {
+    let disguised = mobs::disguised_as(stack);
     GUNS.read_guard()
         .values()
-        .find(|gun| {
-            Identifier::parse(&gun.id)
-                .ok()
-                .and_then(|id| host.item_key(&id))
-                == Some(stack.item())
+        .find(|gun| match &disguised {
+            Some(tag) => *tag == Tag::String(gun.id.as_str().into()),
+            None => {
+                Identifier::parse(&gun.id)
+                    .ok()
+                    .and_then(|id| host.item_key(&id))
+                    == Some(stack.item())
+            }
         })
         .cloned()
 }

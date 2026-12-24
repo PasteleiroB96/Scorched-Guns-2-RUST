@@ -115,6 +115,9 @@ pub fn entity_tick(host: &mut dyn ServerHost, event: &mut EntityTickPostEvent<'_
             return;
         }
     };
+    if family == Family::Pillager {
+        as_crossbow(host, entity, living, &gun, slow);
+    }
     // O estado sai do mapa durante o tick, para nenhuma chamada ao jogo ficar com o mapa trancado.
     let mut state = ARMED.guard().remove(&id).unwrap_or(State {
         wait: AIM_TICKS,
@@ -124,6 +127,73 @@ pub fn entity_tick(host: &mut dyn ServerHost, event: &mut EntityTickPostEvent<'_
     });
     fight(host, entity, id, event.dimension, family, &gun, &mut state, slow);
     ARMED.guard().insert(id, state);
+}
+
+// A marca na besta que faz as vezes de uma arma: qual arma e, e o item original.
+const DISGUISE: &str = "scguns_gun";
+const ORIGINAL: &str = "scguns_original";
+
+// A id da arma de uma besta disfarcada.
+pub fn disguised_as(stack: &ItemStack) -> Option<Tag> {
+    match crate::blueprint::stored_data(stack).get(&DISGUISE.into()) {
+        Some(tag @ Tag::String(_)) => Some(tag.clone()),
+        _ => None,
+    }
+}
+
+// O jogo so estica os bracos do Pillager com uma besta: ele passa a segurar uma, com a aparencia da arma, e perde o
+// comportamento de atirar flechas com ela.
+fn as_crossbow(
+    host: &mut dyn ServerHost,
+    entity: EntityRef,
+    living: LivingRef,
+    gun: &Gun,
+    slow: bool,
+) {
+    let Some(held) = living.hand_item(host, Hand::Main) else {
+        return;
+    };
+    if disguised_as(&held).is_none() {
+        if let Some(crossbow) = disguise(host, &held, gun) {
+            let _ = living.set_equipment(host, EquipmentSlot::MainHand, Some(crossbow));
+        }
+    }
+    // Conferido de tempos em tempos: o mob carregado do disco ganha o comportamento de novo.
+    if !slow {
+        return;
+    }
+    let Some(mob) = host.mob(entity) else {
+        return;
+    };
+    for goal in mob.goals(host).unwrap_or_default() {
+        if goal.id.to_ascii_lowercase().contains("crossbow") {
+            let _ = mob.remove_goal(host, goal.id);
+        }
+    }
+}
+
+fn disguise(host: &dyn Host, held: &ItemStack, gun: &Gun) -> Option<ItemStack> {
+    let mut data = Compound::new();
+    data.insert(DISGUISE.into(), Tag::String(gun.id.as_str().into()));
+    data.insert(ORIGINAL.into(), Tag::Compound(held.to_nbt(host)?));
+    let mut patch = Compound::new();
+    patch.insert(
+        "minecraft:item_model".into(),
+        Tag::String(gun.id.as_str().into()),
+    );
+    patch.insert("minecraft:custom_data".into(), Tag::Compound(data));
+    let key = Identifier::parse("minecraft:crossbow").ok()?;
+    let mut crossbow = ItemStack::of(host.item_key(&key)?);
+    crossbow.apply_components(&patch).ok()?;
+    Some(crossbow)
+}
+
+// A arma que volta ao chao: a original, se a mao segura a besta disfarcada.
+fn original(host: &dyn Host, held: ItemStack) -> ItemStack {
+    match crate::blueprint::stored_data(&held).get(&ORIGINAL.into()) {
+        Some(Tag::Compound(nbt)) => ItemStack::from_nbt(host, nbt).unwrap_or(held),
+        _ => held,
+    }
 }
 
 fn pick_up(host: &mut dyn ServerHost, entity: EntityRef, living: LivingRef, dimension: &str) {
@@ -336,7 +406,8 @@ pub fn death(host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flo
     if gun_for(host, &held).is_some() {
         // Tira da mao antes de largar, para o jogo nao largar uma segunda.
         let _ = living.set_equipment(host, EquipmentSlot::MainHand, None);
-        let _ = entity.spawn_at_location(host, held, 0.5);
+        let gun = original(host, held);
+        let _ = entity.spawn_at_location(host, gun, 0.5);
     }
     Flow::Continue
 }
