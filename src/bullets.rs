@@ -141,11 +141,11 @@ pub fn render(event: &mut RenderLevelStageEvent<'_>) {
             continue;
         }
         let side = scale(side, TRAIL_HALF / width);
-        quads.push(WorldQuad {
-            corners: [add(tail, side), sub(tail, side), sub(head, side), add(head, side)],
-            color: TRAIL_COLOR,
-            depth: WorldDepth::Tested,
-        });
+        quads.push(WorldQuad::new(
+            [add(tail, side), sub(tail, side), sub(head, side), add(head, side)],
+            TRAIL_COLOR,
+            WorldDepth::Tested,
+        ));
     }
     for &(at, normal, _) in HOLES.guard().iter() {
         let helper = if normal[1].abs() > 0.5 {
@@ -157,16 +157,16 @@ pub fn render(event: &mut RenderLevelStageEvent<'_>) {
         let up = scale(cross(normal, right), 1.0);
         // Um pouco para fora da face, para nao brigar com ela.
         let center = add(at, scale(normal, 0.005));
-        quads.push(WorldQuad {
-            corners: [
+        quads.push(WorldQuad::new(
+            [
                 add(sub(center, right), up),
                 sub(sub(center, right), up),
                 sub(add(center, right), up),
                 add(add(center, right), up),
             ],
-            color: HOLE_COLOR,
-            depth: WorldDepth::Tested,
-        });
+            HOLE_COLOR,
+            WorldDepth::Tested,
+        ));
     }
     if !quads.is_empty() {
         let _ = event.draw.quads(&quads);
