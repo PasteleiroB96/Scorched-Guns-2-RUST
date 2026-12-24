@@ -102,6 +102,11 @@ impl Hooks for ScGuns {
     }
 
     // Os mobs que pegam armas do chao e atiram com elas.
+    // Sem isto o jogo nao avisa o tick de nenhuma entidade.
+    fn entity_tick_listened(&self, _: &mut dyn ServerHost, event: &mut EntityTickListenedEvent) {
+        event.listened = true;
+    }
+
     fn entity_tick_post(&self, host: &mut dyn ServerHost, event: &mut EntityTickPostEvent<'_>) {
         guns::mobs::entity_tick(host, event);
     }
