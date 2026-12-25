@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.10
+
+- Breaking a beehive or bee nest with a bullet releases its bees, angry at the shooter; a full composter drops its bone meal.
+- Heavy guns force closed iron doors: shot from the pushing side they swing open, shot against the frame they break (new tag `scguns:bullet_forced_doors`).
+- Not built or tested in game yet.
+
 ## 0.15.9
 
 - Bullet holes are now an irregular pixelated mark, different per hit point.

@@ -5,6 +5,7 @@
 // dispersao; as outras soltam 1 bala. A arma leva a municao carregada dentro dela (custom_data.loaded)
 // e a tecla de recarga a enche com a do inventario. A bala quebra blocos frageis no caminho.
 
+mod impact;
 pub mod mannequin;
 pub mod mobs;
 
@@ -1311,16 +1312,32 @@ fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet) -> bool {
         if hit.miss {
             break;
         }
-        if attempt < 7 && break_if_fragile(host, level, hit.block, bullet.gun.heavy) {
+        if attempt < 7 && break_if_fragile(
+            host,
+            level,
+            hit.block,
+            bullet.gun.heavy,
+            &bullet.dimension,
+            bullet.owner,
+        ) {
             continue;
         }
         to = hit.location;
-        wall = true;
+        // Uma porta arrombada nao fica com a marca do tiro.
+        wall = !(bullet.gun.heavy && impact::force_door(host, level, hit.block, bullet.velocity));
         break;
     }
     // Os frageis sem colisao (tochas, por exemplo).
     if distance(from, to) > 0.0001 {
-        sweep(host, level, from, to, bullet.gun.heavy);
+        sweep(
+            host,
+            level,
+            from,
+            to,
+            bullet.gun.heavy,
+            &bullet.dimension,
+            bullet.owner,
+        );
     }
     let low = std::array::from_fn(|axis| from[axis].min(to[axis]) - 1.0);
     let high = std::array::from_fn(|axis| from[axis].max(to[axis]) + 1.0);
@@ -1395,6 +1412,8 @@ fn sweep(
     from: [f64; 3],
     to: [f64; 3],
     heavy: bool,
+    dimension: &str,
+    shooter: u128,
 ) {
     let length = distance(from, to);
     let dir = [
@@ -1413,7 +1432,7 @@ fn sweep(
         ];
         if tested != Some(pos) {
             tested = Some(pos);
-            break_if_fragile(host, level, pos, heavy);
+            break_if_fragile(host, level, pos, heavy, dimension, shooter);
         }
         if along >= length + 0.3 {
             break;
@@ -1428,6 +1447,8 @@ fn break_if_fragile(
     level: LevelRef,
     pos: [i32; 3],
     heavy: bool,
+    dimension: &str,
+    shooter: u128,
 ) -> bool {
     let Some(state) = level.block_state(host, pos) else {
         return false;
@@ -1452,7 +1473,9 @@ fn break_if_fragile(
     if !heavy && host.block_in_tag(key, HEAVY_ONLY) != Some(false) {
         return false;
     }
+    let contents = impact::contents(host, level, pos);
     let _ = level.destroy_block(host, pos, true, None, false);
+    impact::release(host, level, pos, contents, dimension, shooter);
     true
 }
 
