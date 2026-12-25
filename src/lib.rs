@@ -6,6 +6,7 @@ mod bench;
 mod blueprint;
 mod blueprint_screen;
 mod bullets;
+mod gun_types;
 mod guns;
 mod locks;
 mod particles;
