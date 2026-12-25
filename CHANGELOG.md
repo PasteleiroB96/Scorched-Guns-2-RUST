@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.8
+
+- Third person: musket 2 units further forward, flintlock pistol 1 unit lower.
+
 ## 0.15.7
 
 - Test dummy: a `minecraft:mannequin` holding a gun fires once at the nearest player when right-clicked with an empty hand; sneaking toggles continuous fire. It picks up dropped guns, drops them on death, keeps each gun’s magazine and reload (infinite reserve) and aims perfectly, leading the target.
