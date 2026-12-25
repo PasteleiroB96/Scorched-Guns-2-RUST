@@ -156,13 +156,6 @@ const MUZZLE: f64 = 0.8;
 const MAX_HARDNESS: f32 = 0.7;
 const BREAKABLE_EXCEPTIONS: &str = "scguns:bullet_unbreakable";
 // Blocos que so as armas pesadas quebram.
-const DAMAGE_TYPES: [&str; 5] = [
-    "scguns:bullet_killed",
-    "scguns:bullet_eliminated",
-    "scguns:bullet_executed",
-    "scguns:bullet_annihilated",
-    "scguns:bullet_decimated",
-];
 const HEAVY_ONLY: &str = "scguns:bullet_heavy_only";
 // A distancia entre os pontos conferidos no caminho da bala, em blocos.
 const SWEEP_STEP: f64 = 0.5;
@@ -1407,11 +1400,7 @@ fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet) -> bool {
         // Zera a espera de dano para cada pelota contar. O atirador como causador direto faz o empurrao (e o
         // escudo) valerem a partir dele.
         let _ = victim.set_damage_cooldown_time(host, 0);
-        // Cada morte sorteia uma das mensagens. Se o tipo de dano nao existir, vale o da flecha.
-        let cause = DAMAGE_TYPES[(random() * DAMAGE_TYPES.len() as f64) as usize % DAMAGE_TYPES.len()];
-        if victim.hurt(host, cause, damage, owner, owner).is_none() {
-            let _ = victim.hurt(host, "minecraft:arrow", damage, owner, owner);
-        }
+        let _ = victim.hurt(host, "minecraft:arrow", damage, owner, owner);
         send_burst(host, level, "minecraft:crit", to, 0.05, 0.1, 4, 0.0);
         return false;
     }
