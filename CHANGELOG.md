@@ -4,7 +4,7 @@
 
 - Bullet impacts: sound by material and block chips; bells ring, targets give redstone for a second, TNT ignites; water splashes and slows bullets.
 - Player shots make noise: sculk sensors hear them, animals flee and hostile mobs may target the shooter (20 blocks, 25%).
-- Five death messages (new damage types `scguns:bullet_*`) and two advancements.
+- Five death messages (damage types `scguns:bullet_*`, in `#minecraft:is_projectile`). Advancements left out: the game crashed on world join with the first set of data files.
 - Not built or tested in game yet.
 
 ## 0.15.10
