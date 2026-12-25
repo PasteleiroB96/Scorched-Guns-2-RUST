@@ -19,6 +19,7 @@ use mod_api::*;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, AtomicBool, AtomicU32, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex, RwLock};
+use std::time::Instant;
 use crate::locks::{MutexExt, RwLockExt};
 use crate::particles::{muzzle_point, ring_particle, GunParticles, KNOWN};
 use crate::sounds::{due, GunSounds};
@@ -183,6 +184,8 @@ struct Bullet {
     age: u32,
     // O relogio do mundo quando a bala andou pela ultima vez: com o mundo parado (/tick freeze) ela espera.
     clock: Option<i64>,
+    // Ticks seguidos com o relogio parado.
+    stalled: u8,
     // Ja entrou na agua.
     wet: bool,
     ammo: Option<Arc<ammo::Ammo>>,
@@ -419,8 +422,80 @@ fn track_held(host: &dyn ClientHost) {
 static PENDING_SHOT: Mutex<Option<bool>> = Mutex::new(None);
 
 pub fn recoiled(value: i32) -> Result<(), String> {
-    *PENDING_SHOT.guard() = Some(value & 1 != 0);
+    if let Some(click) = *CLICK_AT.guard() {
+        let answer = click.elapsed().as_millis() as u64;
+        *TIMING.guard() = Some((SERVER_GOT.load(AtomicOrdering::Relaxed), answer));
+    }
+    // Este tiro ja teve coice e som no clique.
+    let left = PREDICTED.load(AtomicOrdering::Relaxed);
+    if left > 0 {
+        PREDICTED.store(left - 1, AtomicOrdering::Relaxed);
+    } else {
+        *PENDING_SHOT.guard() = Some(value & 1 != 0);
+    }
     Ok(())
+}
+
+// Medidor temporario do atraso: quando foi o clique, quanto o pedido levou ate o servidor (so no mundo local, onde
+// os dois estao no mesmo processo) e o que mostrar na tela.
+static CLICK_AT: Mutex<Option<Instant>> = Mutex::new(None);
+static SERVER_GOT: AtomicU64 = AtomicU64::new(0);
+static TIMING: Mutex<Option<(u64, u64)>> = Mutex::new(None);
+// Tiros que o cliente ja mostrou e o servidor ainda nao confirmou, e os ticks ate desistir deles e ate o proximo.
+static PREDICTED: AtomicU32 = AtomicU32::new(0);
+static PREDICT_FOR: AtomicU32 = AtomicU32::new(0);
+static NEXT_SHOT: AtomicU32 = AtomicU32::new(0);
+const DEFAULT_FIRE: &str = "scguns:item.blackpowder.fire";
+
+// Mostra o coice, o clarao e o som na hora do clique, sem esperar o servidor, quando o tiro deve sair.
+fn predict(host: &mut dyn ClientHost, aiming: bool) {
+    if NEXT_SHOT.load(AtomicOrdering::Relaxed) > 0 {
+        return;
+    }
+    let Some(player) = host.local_player() else {
+        return;
+    };
+    let Some(held) = host
+        .living(player.entity())
+        .and_then(|living| living.hand_item(host, Hand::Main))
+    else {
+        return;
+    };
+    if loaded(&held) < 1 && player.has_infinite_materials(host) != Some(true) {
+        return;
+    }
+    let Some(name) = held_gun(host) else {
+        return;
+    };
+    // No mundo local os dados da arma estao a mao; num servidor, vale o padrao.
+    let gun = GUNS.read_guard().get(&name).cloned();
+    let (sound_name, wait) = gun.map_or((DEFAULT_FIRE.to_string(), 6), |gun| {
+        (gun.sounds.fire().to_string(), gun.rate.max(1) as u32)
+    });
+    if let Some(camera) = host.camera() {
+        let play = SoundPlay::at(&sound_name, SoundSource::Players, camera.position);
+        let _ = host.play_local_sound(&play, 0);
+    }
+    *PENDING_SHOT.guard() = Some(aiming);
+    start_recoil(host);
+    PREDICTED.fetch_add(1, AtomicOrdering::Relaxed);
+    PREDICT_FOR.store(20, AtomicOrdering::Relaxed);
+    NEXT_SHOT.store(wait, AtomicOrdering::Relaxed);
+}
+
+fn predict_tick(host: &mut dyn ClientHost) {
+    let wait = NEXT_SHOT.load(AtomicOrdering::Relaxed);
+    NEXT_SHOT.store(wait.saturating_sub(1), AtomicOrdering::Relaxed);
+    let left = PREDICT_FOR.load(AtomicOrdering::Relaxed);
+    PREDICT_FOR.store(left.saturating_sub(1), AtomicOrdering::Relaxed);
+    // Um tiro previsto que o servidor recusou nao pode calar o proximo.
+    if left == 0 {
+        PREDICTED.store(0, AtomicOrdering::Relaxed);
+    }
+    if let Some((got, answer)) = TIMING.guard().take() {
+        let line = format!("Tiro: chegou ao servidor em {got} ms, resposta em {answer} ms");
+        let _ = host.show_action_bar(Text::literal(line));
+    }
 }
 
 // Soma o recuo da arma ao que ja falta aplicar e comeca o coice dela na mao.
@@ -525,7 +600,13 @@ fn apply_recoil(host: &mut dyn ClientHost) {
     let Some(camera) = host.camera() else {
         return;
     };
-    let _ = host.set_local_rotation(camera.yaw + yaw_by, camera.pitch + pitch_by);
+    // Na camera de frente a camera olha ao contrario do jogador: desvira antes de aplicar.
+    let (yaw, pitch) = if host.camera_type().is_mirrored() {
+        (camera.yaw - 180.0, -camera.pitch)
+    } else {
+        (camera.yaw, camera.pitch)
+    };
+    let _ = host.set_local_rotation(yaw + yaw_by, pitch + pitch_by);
 }
 
 // O balanco da visao ao andar, em blocos (para a direita, para cima). O jogo o multiplica na projecao, e a translacao
@@ -641,9 +722,11 @@ pub fn attack_key(
     if event.attempt == InteractionAttempt::Press {
         SHOT_WINDOW.store(SHOT_WINDOW_TICKS, AtomicOrdering::Relaxed);
         let aim = i32::from(aiming(host).is_some());
+        *CLICK_AT.guard() = Some(Instant::now());
         if let Some(token) = FIRE.guard().as_ref() {
             let _ = token.send(host, &VarInt(aim));
         }
+        predict(host, aim != 0);
     }
     // Cancelar o clique nao impede o braco de balancar: sem isto o balanco padrao do jogo levanta a arma a cada tiro
     // e se mistura com o coice (e os outros jogadores veem o braco batendo).
@@ -657,6 +740,7 @@ pub fn client_tick(host: &mut dyn ClientHost) {
     animation::tick();
     track_eye(host);
     bullets::client_tick(host);
+    predict_tick(host);
     track_use(host);
     track_held(host);
     start_reload_clip(host);
@@ -674,6 +758,9 @@ pub fn fire(aim: i32, cx: &mut dyn IPayloadContext) -> Result<(), String> {
     let player = cx.player().map_err(|_| "sem jogador".to_string())?;
     let host = cx.server_host().map_err(|_| "sem servidor".to_string())?;
     let aiming = aim != 0;
+    if let Some(click) = *CLICK_AT.guard() {
+        SERVER_GOT.store(click.elapsed().as_millis() as u64, AtomicOrdering::Relaxed);
+    }
     let shot = shoot(host, player, aiming);
     // O tiro saiu: avisa o atirador para o cliente dele dar o recuo da camera (e se estava mirando).
     if shot {
@@ -711,6 +798,29 @@ fn with_loaded(stack: &ItemStack, count: i32, round: Option<&str>) -> Option<Ite
     let mut new = stack.clone();
     new.apply_components(&patch).ok()?;
     Some(new)
+}
+
+// O som do disparo para os outros jogadores (o atirador ja o ouviu no clique), mais baixo com a distancia.
+fn sound_for_others(host: &mut dyn ServerHost, player: PlayerRef, name: &str, volume: f32) {
+    const HEARD: f64 = 32.0;
+    let (Some(level), Some(at)) = (player.level(host), player.entity().position(host)) else {
+        return;
+    };
+    let low = at.map(|value| value - HEARD);
+    let high = at.map(|value| value + HEARD);
+    for entity in level.entities_in(host, low, high).unwrap_or_default() {
+        let Some(other) = entity.uuid(host).and_then(|uuid| host.player(uuid)) else {
+            continue;
+        };
+        if other.uuid() == player.uuid() {
+            continue;
+        }
+        let Some(there) = entity.position(host) else {
+            continue;
+        };
+        let near = (1.0 - distance(at, there) / HEARD).max(0.0) as f32;
+        let _ = other.play_sound(host, name, SoundSource::Players, volume.min(1.0) * near, 1.0);
+    }
 }
 
 // Toca um som na posicao dos olhos do jogador, para quem estiver perto.
@@ -928,6 +1038,7 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> bool {
             velocity: direction.map(|value| value * gun.speed),
             age: 0,
             clock: None,
+            stalled: 0,
             wet: false,
             ammo: round.clone(),
             shot,
@@ -947,8 +1058,14 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> bool {
     };
     let _ = living.hurt_and_break(host, EquipmentSlot::MainHand, gun.wear);
     let _ = player.set_item_cooldown(host, &gun.id, wait);
-    sound(host, player, gun.sounds.fire(), gun.sounds.fire_volume(), 1.0);
+    sound_for_others(host, player, gun.sounds.fire(), gun.sounds.fire_volume());
     queue_shot_sounds(player.uuid(), &gun);
+    // O primeiro trecho sai ja, sem esperar o fim do tick.
+    let (mut mine, others): (Vec<Bullet>, Vec<Bullet>) = std::mem::take(&mut *BULLETS.guard())
+        .into_iter()
+        .partition(|bullet| bullet.shot == shot);
+    mine.retain_mut(|bullet| fly(host, bullet));
+    BULLETS.guard().extend(others.into_iter().chain(mine));
     if let Some(level) = player.level(host) {
         spawn_particles(host, level, Some(player.uuid()), &gun, pos, look);
         world::noise(host, level, player);
@@ -1306,10 +1423,15 @@ fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet) -> bool {
     // O primeiro trecho sai sempre; depois, so quando o relogio do mundo anda.
     let clock = level.game_time(host);
     if bullet.clock.is_some() && bullet.clock == clock {
-        show_still(host, level, bullet);
+        // Um tick igual e so o do proprio disparo; dois ou mais, o mundo esta parado.
+        bullet.stalled = bullet.stalled.saturating_add(1);
+        if bullet.stalled > 1 {
+            show_still(host, level, bullet);
+        }
         return true;
     }
     bullet.clock = clock;
+    bullet.stalled = 0;
     bullet.age += 1;
     let mut to: [f64; 3] = std::array::from_fn(|axis| from[axis] + bullet.velocity[axis]);
     let mut wall = false;

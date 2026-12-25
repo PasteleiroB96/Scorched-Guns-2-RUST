@@ -76,8 +76,8 @@ pub(super) fn release(
     }
 }
 
-// Uma arma pesada contra uma porta de ferro fechada: no sentido em que ela abre, escancara; contra o batente,
-// quebra. Devolve se a porta foi arrombada.
+// Uma arma pesada contra uma porta de ferro, "aberta" ou "fechada" para o jogo (o que vale e de que lado do bloco a
+// folha esta): no sentido em que ela gira, ela vai; contra o batente, quebra. Devolve se a porta foi atingida assim.
 pub(super) fn force_door(
     host: &mut dyn ServerHost,
     level: LevelRef,
@@ -87,9 +87,7 @@ pub(super) fn force_door(
     let Some(key) = level.block(host, pos) else {
         return false;
     };
-    if host.block_in_tag(key, FORCED_DOORS) != Some(true)
-        || level.block_property(host, pos, "open").as_deref() != Some("false")
-    {
+    if host.block_in_tag(key, FORCED_DOORS) != Some(true) {
         return false;
     }
     let facing = match level.block_property(host, pos, "facing").as_deref() {
@@ -99,6 +97,23 @@ pub(super) fn force_door(
         Some("east") => [1.0, 0.0],
         _ => return false,
     };
+    let open = level.block_property(host, pos, "open").as_deref() == Some("true");
+    let right = level.block_property(host, pos, "hinge").as_deref() == Some("right");
+    // O lado das dobradicas: a direita de quem olha para `facing`, ou a esquerda.
+    let turn = if right { 1.0 } else { -1.0 };
+    let hinge = [-facing[1] * turn, facing[0] * turn];
+    // O sentido do empurrao que move a folha: fechada, para o `facing`; aberta, para longe das dobradicas.
+    let swing = if open {
+        [-hinge[0], -hinge[1]]
+    } else {
+        facing
+    };
+    let along = velocity[0] * swing[0] + velocity[2] * swing[1];
+    let speed = velocity.iter().map(|value| value * value).sum::<f64>().sqrt();
+    // Um tiro de raspao, na quina da folha, nao move nem quebra.
+    if along.abs() < speed * 0.2 {
+        return false;
+    }
     let upper = level.block_property(host, pos, "half").as_deref() == Some("upper");
     let lower = [pos[0], pos[1] - i32::from(upper), pos[2]];
     let center = [
@@ -106,30 +121,20 @@ pub(super) fn force_door(
         f64::from(pos[1]) + 0.5,
         f64::from(pos[2]) + 0.5,
     ];
-    // A porta abre para o lado do `facing`.
-    let pushes = velocity[0] * facing[0] + velocity[2] * facing[1] > 0.0;
-    if pushes {
+    let sound = if along > 0.0 {
+        let state = if open { "false" } else { "true" };
         for half in [lower, [lower[0], lower[1] + 1, lower[2]]] {
-            let _ = host.set_block_property(half, "open", "true");
+            let _ = host.set_block_property(half, "open", state);
         }
-        let _ = level.play_sound(
-            host,
-            "minecraft:block.iron_door.open",
-            center,
-            SoundSource::Blocks,
-            1.0,
-            0.8,
-        );
+        if open {
+            "minecraft:block.iron_door.close"
+        } else {
+            "minecraft:block.iron_door.open"
+        }
     } else {
         let _ = level.destroy_block(host, lower, true, None, false);
-        let _ = level.play_sound(
-            host,
-            "minecraft:entity.zombie.break_wooden_door",
-            center,
-            SoundSource::Blocks,
-            1.0,
-            1.2,
-        );
-    }
+        "minecraft:entity.zombie.break_wooden_door"
+    };
+    let _ = level.play_sound(host, sound, center, SoundSource::Blocks, 1.0, 0.9);
     true
 }

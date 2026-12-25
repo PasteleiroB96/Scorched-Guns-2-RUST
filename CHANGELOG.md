@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.15.14
+
+- Recoil, flash and the shot sound happen on the click; the bullet flies its first stretch as soon as the server gets the shot. Other players now get the shot sound individually.
+- Temporary delay meter in the action bar.
+- Fixed the camera spinning when firing in the front third person view.
+- Grass blocks, podzol, mycelium and other soil no longer break.
+- Forced doors work from both sides, open or closed.
+- Third person: triggers lined up with the hand cannon.
+- Not built or tested in game yet.
+
 ## 0.15.13
 
 - One file per ammo (`data/<ns>/ammo/`): which gun types it fits, damage multiplier, bonus against mobs or tags, effects, fire and freeze. Off hand first, no mixing in the magazine. Mobs and the mannequin use the ammo held in their off hand.

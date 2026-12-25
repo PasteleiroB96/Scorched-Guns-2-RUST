@@ -361,6 +361,7 @@ pub(super) fn fire(
             velocity: direction.map(|value| value * gun.speed),
             age: 0,
             clock: None,
+            stalled: 0,
             wet: false,
             ammo: round.clone(),
             shot,
