@@ -45,6 +45,8 @@ struct Gun {
     life: u32,
     // Quanto a bala cai, em blocos por tick a cada tick (0: voa reto, como no original).
     gravity: f64,
+    // Arma pesada: quebra tambem os blocos da tag scguns:bullet_heavy_only.
+    heavy: bool,
     // Contra um escudo: a durabilidade que um tiro gasta e a chance (0 a 1) de po-lo em recarga, como o machado.
     shield_wear: i32,
     shield_disable: f64,
@@ -92,6 +94,7 @@ fn read_gun(id: &str, json: &Value) -> Gun {
         speed: number("speed", 5.0).max(0.1),
         life: number("life", 40.0).max(1.0) as u32,
         gravity: number("gravity", 0.0).clamp(0.0, 1.0),
+        heavy: json["heavy"].as_bool().unwrap_or(false),
         shield_wear: json["shield"]["wear"].as_i64().unwrap_or(5).clamp(0, 1000) as i32,
         shield_disable: json["shield"]["disable_chance"].as_f64().unwrap_or(0.0).clamp(0.0, 1.0),
         falloff_start: start,
@@ -150,6 +153,8 @@ const MUZZLE: f64 = 0.8;
 // trilhos, so sao pegos porque o servidor confere o caminho dela a cada tick.
 const MAX_HARDNESS: f32 = 0.7;
 const BREAKABLE_EXCEPTIONS: &str = "scguns:bullet_unbreakable";
+// Blocos que so as armas pesadas quebram.
+const HEAVY_ONLY: &str = "scguns:bullet_heavy_only";
 // A distancia entre os pontos conferidos no caminho da bala, em blocos.
 const SWEEP_STEP: f64 = 0.5;
 
@@ -1306,7 +1311,7 @@ fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet) -> bool {
         if hit.miss {
             break;
         }
-        if attempt < 7 && break_if_fragile(host, level, hit.block) {
+        if attempt < 7 && break_if_fragile(host, level, hit.block, bullet.gun.heavy) {
             continue;
         }
         to = hit.location;
@@ -1315,7 +1320,7 @@ fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet) -> bool {
     }
     // Os frageis sem colisao (tochas, por exemplo).
     if distance(from, to) > 0.0001 {
-        sweep(host, level, from, to);
+        sweep(host, level, from, to, bullet.gun.heavy);
     }
     let low = std::array::from_fn(|axis| from[axis].min(to[axis]) - 1.0);
     let high = std::array::from_fn(|axis| from[axis].max(to[axis]) + 1.0);
@@ -1384,7 +1389,13 @@ fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
 
 // Confere os blocos ao longo do caminho, de SWEEP_STEP em SWEEP_STEP, e um pouco alem do fim: o bloco onde a
 // bala parou (vidro, Glowstone...) fica logo depois do ponto em que ela foi detida.
-fn sweep(host: &mut dyn ServerHost, level: LevelRef, from: [f64; 3], to: [f64; 3]) {
+fn sweep(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    from: [f64; 3],
+    to: [f64; 3],
+    heavy: bool,
+) {
     let length = distance(from, to);
     let dir = [
         (to[0] - from[0]) / length,
@@ -1402,7 +1413,7 @@ fn sweep(host: &mut dyn ServerHost, level: LevelRef, from: [f64; 3], to: [f64; 3
         ];
         if tested != Some(pos) {
             tested = Some(pos);
-            break_if_fragile(host, level, pos);
+            break_if_fragile(host, level, pos, heavy);
         }
         if along >= length + 0.3 {
             break;
@@ -1412,7 +1423,12 @@ fn sweep(host: &mut dyn ServerHost, level: LevelRef, from: [f64; 3], to: [f64; 3
 }
 
 // Quebra o bloco se for fragil: nao e ar nem planta solta, a dureza e baixa e ele nao esta na tag de excecoes.
-fn break_if_fragile(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> bool {
+fn break_if_fragile(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    heavy: bool,
+) -> bool {
     let Some(state) = level.block_state(host, pos) else {
         return false;
     };
@@ -1431,6 +1447,9 @@ fn break_if_fragile(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -
     };
     // So quebra com certeza de que o bloco nao esta na lista de excecoes (se a tag nao estiver disponivel, nao quebra).
     if host.block_in_tag(key, BREAKABLE_EXCEPTIONS) != Some(false) {
+        return false;
+    }
+    if !heavy && host.block_in_tag(key, HEAVY_ONLY) != Some(false) {
         return false;
     }
     let _ = level.destroy_block(host, pos, true, None, false);

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.9
+
+- Bullet holes are now an irregular pixelated mark, different per hit point.
+- Bullets no longer break targets, slime, honey, carpets, dried kelp, magma, mushroom blocks or suspicious gravel. Beds and composters only break with the heavy guns (new tag `scguns:bullet_heavy_only`, gun field `heavy`).
+- Not built or tested in game yet.
+
 ## 0.15.8
 
 - Third person: musket 2 units further forward, flintlock pistol 1 unit lower.

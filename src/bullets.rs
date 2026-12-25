@@ -11,9 +11,11 @@ const HIT_MARGIN: f64 = 0.3;
 const TRAIL_LENGTH: f64 = 4.0;
 const TRAIL_HALF: f64 = 0.025;
 const TRAIL_COLOR: u32 = 0xD0FF_E29A;
-// A marca de tiro: meio lado, cor e quanto dura (ticks).
-const HOLE_HALF: f64 = 0.055;
-const HOLE_COLOR: u32 = 0xE010_0C0A;
+// A marca de tiro: o lado de cada "pixel" dela, as cores (miolo e lascas) e quanto dura (ticks).
+const HOLE_PIXEL: f64 = 0.026;
+const HOLE_CORE: u32 = 0xF008_0605;
+const HOLE_RIM: u32 = 0xC018_120E;
+const HOLE_CHIP: u32 = 0x8030_2620;
 const HOLE_TICKS: u32 = 200;
 const MAX_HOLES: usize = 128;
 // Ate onde o zunido se ouve, e a que distancia minima o trecho tem de ter comecado (para nao zunir no atirador).
@@ -153,24 +155,64 @@ pub fn render(event: &mut RenderLevelStageEvent<'_>) {
         } else {
             [0.0, 1.0, 0.0]
         };
-        let right = scale(cross(helper, normal), HOLE_HALF);
-        let up = scale(cross(normal, right), 1.0);
+        let right = cross(helper, normal);
+        let up = cross(normal, right);
         // Um pouco para fora da face, para nao brigar com ela.
         let center = add(at, scale(normal, 0.005));
-        quads.push(WorldQuad::new(
-            [
-                add(sub(center, right), up),
-                sub(sub(center, right), up),
-                sub(add(center, right), up),
-                add(add(center, right), up),
-            ],
-            HOLE_COLOR,
-            WorldDepth::Tested,
-        ));
+        for (x, y, color) in hole_pixels(seed_of(at)) {
+            let low = add(
+                center,
+                add(
+                    scale(right, (f64::from(x) - 0.5) * HOLE_PIXEL),
+                    scale(up, (f64::from(y) - 0.5) * HOLE_PIXEL),
+                ),
+            );
+            let across = scale(right, HOLE_PIXEL);
+            let rise = scale(up, HOLE_PIXEL);
+            quads.push(WorldQuad::new(
+                [
+                    add(low, rise),
+                    low,
+                    add(low, across),
+                    add(add(low, across), rise),
+                ],
+                color,
+                WorldDepth::Tested,
+            ));
+        }
     }
     if !quads.is_empty() {
         let _ = event.draw.quads(&quads);
     }
+}
+
+// O numero que decide o desenho de uma marca: o mesmo ponto sempre da o mesmo furo.
+fn seed_of(at: [f64; 3]) -> u64 {
+    at.iter().fold(0x9E37_79B9_7F4A_7C15, |seed, value| {
+        (seed ^ value.to_bits()).wrapping_mul(0x0100_0000_01B3)
+    })
+}
+
+// Um furo irregular em "pixels" numa grade de -2 a 2: o miolo escuro, a borda quase toda e algumas lascas em volta.
+fn hole_pixels(seed: u64) -> Vec<(i32, i32, u32)> {
+    let mut pixels = Vec::new();
+    let mut bits = seed;
+    for y in -2_i32..=2 {
+        for x in -2_i32..=2 {
+            bits ^= bits << 13;
+            bits ^= bits >> 7;
+            bits ^= bits << 17;
+            let roll = bits % 8;
+            let color = match x.abs() + y.abs() {
+                0 | 1 => HOLE_CORE,
+                2 if roll < 6 => HOLE_RIM,
+                3 if roll < 3 => HOLE_CHIP,
+                _ => continue,
+            };
+            pixels.push((x, y, color));
+        }
+    }
+    pixels
 }
 
 fn add(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
