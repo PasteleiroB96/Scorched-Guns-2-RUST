@@ -4,6 +4,33 @@ Port do **Scorched Guns 2** (Ribs498 e equipe) para o **Horizon** (Minecraft Rus
 
 **Versão 0.13.2 — nível Antigo, com disparo, recarga e física dos tiros.**
 
+## Criar uma municao
+
+`data/<namespace>/ammo/<id do item>.json`: so `fits` e obrigatorio.
+
+```json
+{ "fits": ["pistol", "rifle"], "damage": 1.0, "bonus": { "#minecraft:undead": 50 },
+  "effects": [ { "id": "minecraft:glowing", "seconds": 5, "level": 1 } ], "fire": 0, "freeze": 0 }
+```
+
+`damage` multiplica o dano; `bonus`, so contra um mob ou tag; `effects`, `fire` e `freeze` valem uma vez por tiro. A arma usa a municao da mao esquerda primeiro e nao mistura duas no pente. O campo `ammo` numa arma faz ela aceitar so aquela.
+
+## Criar uma arma
+
+O arquivo `data/<namespace>/guns/<id do item>.json` só precisa do `type`; o resto é opcional e vale por cima do padrão do tipo.
+
+```json
+{ "type": "shotgun", "damage": 18, "magazine": 1, "shoot_particles": "minecraft:smoke" }
+```
+
+| `type` | Base | Já vem com |
+|---|---|---|
+| `pistol` | Pistola | escudo gasta 5, munição de pólvora e bala |
+| `rifle` | Mosquete | escudo gasta 10 (25% de travar), 25 de fumaça |
+| `shotgun` | Bacamarte | pelotas, arma pesada (porta de ferro, camas, composteira), trava o escudo, metralha |
+
+`shoot_particles`: uma partícula ao atirar (só as que o mod conhece); `""` não põe nenhuma; sem o campo, valem o clarão e a fumaça do tipo. `smoke`: quantidade de fumaça. A pose em terceira pessoa ainda fica nos arquivos do modelo e do item.
+
 ## O que já funciona
 
 - **Itens:** Projeto Antigo, Cano de Pedra, Seixos, Punhado de Pólvora, Pólvora e Bala e Metralha.

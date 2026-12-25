@@ -343,6 +343,7 @@ pub(super) fn fire(
     };
     let pellets = gun.pellets.clamp(1, MAX_PELLETS);
     let shot = SHOTS.fetch_add(1, AtomicOrdering::Relaxed);
+    let round = ammo::for_mob(host, entity, gun);
     for _ in 0..pellets {
         let direction = if gun.spread > 0.0 {
             scatter(look, gun.spread)
@@ -361,6 +362,7 @@ pub(super) fn fire(
             age: 0,
             clock: None,
             wet: false,
+            ammo: round.clone(),
             shot,
             damage: (gun.damage / f64::from(pellets)) as f32,
         });

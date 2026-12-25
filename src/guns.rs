@@ -5,12 +5,14 @@
 // dispersao; as outras soltam 1 bala. A arma leva a municao carregada dentro dela (custom_data.loaded)
 // e a tecla de recarga a enche com a do inventario. A bala quebra blocos frageis no caminho.
 
+mod ammo;
 mod impact;
 pub mod mannequin;
 pub mod mobs;
 mod world;
 
 use crate::animation;
+use crate::gun_types;
 use crate::bullets::{self, Tracer};
 use mod_api::serde_json::{self, Value};
 use mod_api::*;
@@ -28,8 +30,9 @@ use crate::sounds::{due, GunSounds};
 struct Gun {
     // A id da arma: a do item e a do arquivo.
     id: String,
-    // A municao que o tiro gasta (1 por tiro).
-    ammo: String,
+    // A unica municao aceita (campo `ammo`); sem ela valem as que cabem no `type`.
+    ammo: Option<String>,
+    kind: Option<String>,
     // O dano total do tiro (dividido entre as pelotas).
     damage: f64,
     // A durabilidade gasta por tiro. O total de cada arma fica no JSON do item (minecraft:max_damage).
@@ -81,11 +84,8 @@ fn read_gun(id: &str, json: &Value) -> Gun {
     let start = fall("start", 1000.0);
     Gun {
         id: id.to_string(),
-        ammo: json
-            .get("ammo")
-            .and_then(Value::as_str)
-            .unwrap_or(DEFAULT_AMMO)
-            .to_string(),
+        ammo: json.get("ammo").and_then(Value::as_str).map(str::to_string),
+        kind: json.get("type").and_then(Value::as_str).map(str::to_string),
         damage: number("damage", 10.0),
         wear: number("wear", 1.0) as i32,
         rate: number("rate", 6.0) as i32,
@@ -125,7 +125,7 @@ impl ServerReloadListener for Listener {
                 continue;
             };
             let key = format!("{}:{}", id.namespace(), id.path());
-            guns.insert(key.clone(), Arc::new(read_gun(&key, &json)));
+            guns.insert(key.clone(), Arc::new(read_gun(&key, &gun_types::expand(&json))));
         }
         Ok(<dyn ReloadApply>::new(move || {
             *GUNS.write_guard() = guns;
@@ -134,6 +134,7 @@ impl ServerReloadListener for Listener {
 }
 
 pub fn register(event: &mut AddServerReloadListenersEvent<'_>) {
+    ammo::register(event);
     if let (Ok(id), Ok(converter)) = (
         Identifier::parse("scguns:guns"),
         FileToIdConverter::json("guns"),
@@ -184,6 +185,7 @@ struct Bullet {
     clock: Option<i64>,
     // Ja entrou na agua.
     wet: bool,
+    ammo: Option<Arc<ammo::Ammo>>,
     // O tiro de onde veio: o escudo paga uma vez por tiro, e nao por pelota.
     shot: u64,
     // O dano de perto desta bala (o total do tiro dividido entre as pelotas).
@@ -698,28 +700,17 @@ fn loaded(stack: &ItemStack) -> i32 {
 }
 
 // A mesma arma com `count` balas carregadas, sem apagar o resto do custom_data.
-fn with_loaded(stack: &ItemStack, count: i32) -> Option<ItemStack> {
+fn with_loaded(stack: &ItemStack, count: i32, round: Option<&str>) -> Option<ItemStack> {
     let mut data = crate::blueprint::stored_data(stack);
     data.insert("loaded".into(), Tag::Int(count));
+    if let Some(round) = round {
+        ammo::mark(&mut data, round);
+    }
     let mut patch = Compound::new();
     patch.insert("minecraft:custom_data".into(), Tag::Compound(data));
     let mut new = stack.clone();
     new.apply_components(&patch).ok()?;
     Some(new)
-}
-
-// Os montes de municao desta arma no inventario do jogador: (espaco, monte).
-fn ammo_stacks(host: &dyn Host, player: PlayerRef, gun: &Gun) -> Vec<(u32, ItemStack)> {
-    let key = Identifier::parse(&gun.ammo)
-        .ok()
-        .and_then(|id| host.item_key(&id));
-    let (Some(key), Some(slots)) = (key, player.inventory_slots(host)) else {
-        return Vec::new();
-    };
-    slots
-        .into_iter()
-        .filter(|(_, stack)| stack.item() == key)
-        .collect()
 }
 
 // Toca um som na posicao dos olhos do jogador, para quem estiver perto.
@@ -918,6 +909,7 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> bool {
     } else {
         gun.spread
     };
+    let round = ammo::for_shot(host, player, &gun, &held, creative);
     let shot = SHOTS.fetch_add(1, AtomicOrdering::Relaxed);
     for _ in 0..pellets {
         let direction = if spread > 0.0 {
@@ -937,6 +929,7 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> bool {
             age: 0,
             clock: None,
             wet: false,
+            ammo: round.clone(),
             shot,
             damage: damage as f32,
         });
@@ -947,7 +940,7 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> bool {
     let wait = if creative {
         next_wait(player.uuid(), &gun)
     } else {
-        if let (Some(new), Some(slot)) = (with_loaded(&held, rounds - 1), player.selected_slot(host)) {
+        if let (Some(new), Some(slot)) = (with_loaded(&held, rounds - 1, None), player.selected_slot(host)) {
             let _ = player.set_inventory_slot(host, slot as u32, Some(new));
         }
         gun.rate
@@ -1055,7 +1048,8 @@ fn start_reload(host: &mut dyn ServerHost, player: PlayerRef) -> Option<i32> {
     let Some(slot) = player.selected_slot(host) else {
         return None;
     };
-    if ammo_stacks(host, player, &gun).is_empty() {
+    let next = ammo::next(host, player, &gun, &held, loaded(&held));
+    if next.is_none_or(|id| ammo::stacks(host, player, &id).is_empty()) {
         sound(host, player, "minecraft:block.dispenser.fail", 0.6, 1.4);
         return None;
     }
@@ -1188,7 +1182,10 @@ fn finish_reload(host: &mut dyn ServerHost, player: PlayerRef, gun: &Gun, slot: 
     let have = loaded(&held).max(0);
     let mut needed = u32::from(gun.magazine).saturating_sub(have as u32);
     let mut taken = 0;
-    for (index, stack) in ammo_stacks(host, player, gun) {
+    let Some(round) = ammo::next(host, player, gun, &held, have) else {
+        return;
+    };
+    for (index, stack) in ammo::stacks(host, player, &round) {
         if needed == 0 {
             break;
         }
@@ -1200,7 +1197,7 @@ fn finish_reload(host: &mut dyn ServerHost, player: PlayerRef, gun: &Gun, slot: 
     if taken == 0 {
         return;
     }
-    if let Some(new) = with_loaded(&held, have + taken as i32) {
+    if let Some(new) = with_loaded(&held, have + taken as i32, Some(&round)) {
         let _ = player.set_inventory_slot(host, slot as u32, Some(new));
     }
     if gun.sounds.reload.is_empty() {
@@ -1403,7 +1400,11 @@ fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet) -> bool {
             Some(mob) => host.entity(mob),
             None => host.player(bullet.owner).map(|player| player.entity()),
         };
-        let damage = bullet.damage * falloff(&bullet.gun, distance(bullet.origin, to)) as f32;
+        let extra = bullet
+            .ammo
+            .as_deref()
+            .map_or(1.0, |ammo| ammo::multiplier(host, ammo, victim));
+        let damage = bullet.damage * (falloff(&bullet.gun, distance(bullet.origin, to)) * extra) as f32;
         // Zera a espera de dano para cada pelota contar. O atirador como causador direto faz o empurrao (e o
         // escudo) valerem a partir dele.
         let _ = victim.set_damage_cooldown_time(host, 0);
@@ -1411,6 +1412,9 @@ fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet) -> bool {
         let pick = (random() * DAMAGE_TYPES.len() as f64) as usize % DAMAGE_TYPES.len();
         if victim.hurt(host, DAMAGE_TYPES[pick], damage, owner, owner) != Some(true) {
             let _ = victim.hurt(host, "minecraft:arrow", damage, owner, owner);
+        }
+        if let (Some(ammo), Some(living)) = (bullet.ammo.as_deref(), host.living(victim)) {
+            ammo::affect(host, ammo, victim, living, bullet.shot);
         }
         send_burst(host, level, "minecraft:crit", to, 0.05, 0.1, 4, 0.0);
         return false;

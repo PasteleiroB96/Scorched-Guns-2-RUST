@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.15.13
+
+- One file per ammo (`data/<ns>/ammo/`): which gun types it fits, damage multiplier, bonus against mobs or tags, effects, fire and freeze. Off hand first, no mixing in the magazine. Mobs and the mannequin use the ammo held in their off hand.
+- Not built or tested in game yet.
+
+## 0.15.12
+
+- One file per gun: `type` (`pistol`, `rifle`, `shotgun`) fills in everything the file does not say; new shortcuts `shoot_particles` and `smoke`. The five guns are converted and read the same values as before.
+- Not built or tested in game yet.
+
 ## 0.15.11
 
 - Bullet impacts: sound by material and block chips; bells ring, targets give redstone for a second, TNT ignites; water splashes and slows bullets.
