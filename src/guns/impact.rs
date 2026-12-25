@@ -15,7 +15,7 @@ pub(super) struct Contents {
 pub(super) fn contents(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> Contents {
     let data = host
         .block_entity(level, pos)
-        .and_then(|block_entity| host.block_entity_data(block_entity));
+        .and_then(|block_entity| block_entity.data(host));
     let mut bees = Vec::new();
     if let Some(Tag::List(stored)) = data.as_ref().and_then(|data| data.get(&"bees".into())) {
         for bee in stored {
@@ -110,13 +110,7 @@ pub(super) fn force_door(
     let pushes = velocity[0] * facing[0] + velocity[2] * facing[1] > 0.0;
     if pushes {
         for half in [lower, [lower[0], lower[1] + 1, lower[2]]] {
-            let Some(open) = level
-                .block_state(host, half)
-                .and_then(|state| host.state_with_property(state, "open", "true"))
-            else {
-                continue;
-            };
-            let _ = level.set_block(host, half, open, BlockUpdateFlags::CLIENTS);
+            let _ = host.set_block_property(half, "open", "true");
         }
         let _ = level.play_sound(
             host,
