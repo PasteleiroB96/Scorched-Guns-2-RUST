@@ -360,6 +360,7 @@ pub(super) fn fire(
             velocity: direction.map(|value| value * gun.speed),
             age: 0,
             clock: None,
+            wet: false,
             shot,
             damage: (gun.damage / f64::from(pellets)) as f32,
         });

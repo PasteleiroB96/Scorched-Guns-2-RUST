@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.11
+
+- Bullet impacts: sound by material and block chips; bells ring, targets give redstone for a second, TNT ignites; water splashes and slows bullets.
+- Player shots make noise: sculk sensors hear them, animals flee and hostile mobs may target the shooter (20 blocks, 25%).
+- Five death messages (new damage types `scguns:bullet_*`) and two advancements.
+- Not built or tested in game yet.
+
 ## 0.15.10
 
 - Breaking a beehive or bee nest with a bullet releases its bees, angry at the shooter; a full composter drops its bone meal.

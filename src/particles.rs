@@ -28,6 +28,8 @@ pub const KNOWN: &[&str] = &[
     "minecraft:campfire_cosy_smoke",
     "minecraft:campfire_signal_smoke",
     "minecraft:smoke",
+    "minecraft:splash",
+    "minecraft:item",
     "minecraft:large_smoke",
     "minecraft:flame",
     "minecraft:small_flame",

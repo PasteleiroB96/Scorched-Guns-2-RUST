@@ -8,6 +8,7 @@
 mod impact;
 pub mod mannequin;
 pub mod mobs;
+mod world;
 
 use crate::animation;
 use crate::bullets::{self, Tracer};
@@ -155,6 +156,13 @@ const MUZZLE: f64 = 0.8;
 const MAX_HARDNESS: f32 = 0.7;
 const BREAKABLE_EXCEPTIONS: &str = "scguns:bullet_unbreakable";
 // Blocos que so as armas pesadas quebram.
+const DAMAGE_TYPES: [&str; 5] = [
+    "scguns:bullet_killed",
+    "scguns:bullet_eliminated",
+    "scguns:bullet_executed",
+    "scguns:bullet_annihilated",
+    "scguns:bullet_decimated",
+];
 const HEAVY_ONLY: &str = "scguns:bullet_heavy_only";
 // A distancia entre os pontos conferidos no caminho da bala, em blocos.
 const SWEEP_STEP: f64 = 0.5;
@@ -174,6 +182,8 @@ struct Bullet {
     age: u32,
     // O relogio do mundo quando a bala andou pela ultima vez: com o mundo parado (/tick freeze) ela espera.
     clock: Option<i64>,
+    // Ja entrou na agua.
+    wet: bool,
     // O tiro de onde veio: o escudo paga uma vez por tiro, e nao por pelota.
     shot: u64,
     // O dano de perto desta bala (o total do tiro dividido entre as pelotas).
@@ -926,6 +936,7 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> bool {
             velocity: direction.map(|value| value * gun.speed),
             age: 0,
             clock: None,
+            wet: false,
             shot,
             damage: damage as f32,
         });
@@ -947,6 +958,7 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> bool {
     queue_shot_sounds(player.uuid(), &gun);
     if let Some(level) = player.level(host) {
         spawn_particles(host, level, Some(player.uuid()), &gun, pos, look);
+        world::noise(host, level, player);
     }
     true
 }
@@ -1206,6 +1218,7 @@ pub fn server_tick(host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
     tick_pending_particles(host);
     mobs::tick();
     mannequin::tick(host);
+    world::tick(host);
     let mut bullets = std::mem::take(&mut *BULLETS.guard());
     if bullets.is_empty() {
         return;
@@ -1303,6 +1316,8 @@ fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet) -> bool {
     bullet.age += 1;
     let mut to: [f64; 3] = std::array::from_fn(|axis| from[axis] + bullet.velocity[axis]);
     let mut wall = false;
+    // O bloco em que ela parou.
+    let mut struck = None;
     // Cada bloco fragil acertado quebra e o caminho e conferido de novo.
     for attempt in 0..8 {
         let Some(hit) = level.clip(host, from, to, ClipBlock::Collider, ClipFluid::None) else {
@@ -1323,6 +1338,7 @@ fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet) -> bool {
             continue;
         }
         to = hit.location;
+        struck = Some(hit.block);
         // Uma porta arrombada nao fica com a marca do tiro.
         wall = !(bullet.gun.heavy && impact::force_door(host, level, hit.block, bullet.velocity));
         break;
@@ -1361,6 +1377,12 @@ fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet) -> bool {
         to = std::array::from_fn(|axis| from[axis] + (to[axis] - from[axis]) * t);
         wall = false;
     }
+    // O alvo, a TNT, o sino, o som e as lascas do bloco; a TNT nao fica com marca.
+    let mut stopped = false;
+    if let Some(pos) = struck.filter(|_| wall && target.is_none()) {
+        stopped = true;
+        wall = world::strike(host, level, pos, to, &bullet.dimension);
+    }
     let first = bullet.age == 1;
     bullets::send(
         host,
@@ -1385,13 +1407,19 @@ fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet) -> bool {
         // Zera a espera de dano para cada pelota contar. O atirador como causador direto faz o empurrao (e o
         // escudo) valerem a partir dele.
         let _ = victim.set_damage_cooldown_time(host, 0);
-        let _ = victim.hurt(host, "minecraft:arrow", damage, owner, owner);
+        // Cada morte sorteia uma das mensagens. Se o tipo de dano nao existir, vale o da flecha.
+        let cause = DAMAGE_TYPES[(random() * DAMAGE_TYPES.len() as f64) as usize % DAMAGE_TYPES.len()];
+        if victim.hurt(host, cause, damage, owner, owner).is_none() {
+            let _ = victim.hurt(host, "minecraft:arrow", damage, owner, owner);
+        }
         send_burst(host, level, "minecraft:crit", to, 0.05, 0.1, 4, 0.0);
         return false;
     }
-    if wall {
+    if stopped {
         send_burst(host, level, "minecraft:smoke", to, 0.03, 0.01, 3, 0.0);
-        let _ = level.play_sound(host, "minecraft:block.stone.hit", to, SoundSource::Players, 0.7, 1.2);
+        return false;
+    }
+    if !world::water(host, level, bullet, from, to) {
         return false;
     }
     bullet.at = to;
