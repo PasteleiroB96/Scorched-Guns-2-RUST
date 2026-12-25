@@ -89,6 +89,12 @@ pub fn entity_tick(host: &mut dyn ServerHost, event: &mut EntityTickPostEvent<'_
     if !slow && !ARMED.guard().contains_key(&id) {
         return;
     }
+    if event.kind == "minecraft:item" {
+        if let Some(item) = host.entity(id) {
+            mannequin::offer(host, item, event.dimension);
+        }
+        return;
+    }
     let Some(family) = family(host, event.kind) else {
         return;
     };
@@ -196,7 +202,7 @@ fn original(host: &dyn Host, held: ItemStack) -> ItemStack {
     }
 }
 
-fn pick_up(host: &mut dyn ServerHost, entity: EntityRef, living: LivingRef, dimension: &str) {
+pub(super) fn pick_up(host: &mut dyn ServerHost, entity: EntityRef, living: LivingRef, dimension: &str) {
     let (Some(at), Some(level)) = (entity.position(host), host.level(dimension)) else {
         return;
     };
@@ -407,7 +413,7 @@ fn nearest_player(
 // Ao morrer, o mob armado sempre devolve a arma.
 pub fn death(host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flow {
     ARMED.guard().remove(&event.entity);
-    if family(host, event.kind).is_none() {
+    if family(host, event.kind).is_none() && event.kind != mannequin::KIND {
         return Flow::Continue;
     }
     let Some(entity) = host.entity(event.entity) else {

@@ -5,7 +5,7 @@
 use super::*;
 use std::collections::BTreeMap;
 
-const KIND: &str = "minecraft:mannequin";
+pub(super) const KIND: &str = "minecraft:mannequin";
 // O tempo entre o clique e o primeiro tiro, para dar para erguer o escudo.
 const AIM_TICKS: i32 = 30;
 const RANGE: f64 = 48.0;
@@ -15,6 +15,8 @@ struct State {
     wait: i32,
     rounds: u8,
     repeat: bool,
+    // Onde o alvo estava no tick anterior, para antecipar quem corre.
+    last: Option<[f64; 3]>,
 }
 
 // Os manequins mandados atirar, pelo numero da entidade.
@@ -50,6 +52,7 @@ pub fn click(host: &mut dyn ServerHost, event: &mut EntityInteractSpecificEvent<
                     wait: AIM_TICKS,
                     rounds: u8::MAX,
                     repeat: sneaking,
+                    last: None,
                 },
             );
         }
@@ -60,6 +63,36 @@ pub fn click(host: &mut dyn ServerHost, event: &mut EntityInteractSpecificEvent<
 fn held_gun(host: &mut dyn ServerHost, entity: EntityRef) -> Option<Arc<Gun>> {
     let held = host.living(entity)?.hand_item(host, Hand::Main)?;
     gun_for(host, &held)
+}
+
+// Um manequim de mao vazia ao lado de uma arma caida a pega. Chamado pelo tick do item: o dele e certo.
+pub(super) fn offer(host: &mut dyn ServerHost, item: EntityRef, dimension: &str) {
+    let Some(dropped) = host.item_entity(item) else {
+        return;
+    };
+    let Some(stack) = dropped.stack(host) else {
+        return;
+    };
+    if gun_for(host, &stack).is_none() {
+        return;
+    }
+    let (Some(at), Some(level)) = (item.position(host), host.level(dimension)) else {
+        return;
+    };
+    let low = [at[0] - 1.5, at[1] - 2.0, at[2] - 1.5];
+    let high = [at[0] + 1.5, at[1] + 0.5, at[2] + 1.5];
+    for entity in level.entities_in(host, low, high).unwrap_or_default() {
+        if entity.kind(host).map(|key| key.id(host)).as_deref() != Some(KIND) {
+            continue;
+        }
+        let Some(living) = host.living(entity) else {
+            continue;
+        };
+        if living.hand_item(host, Hand::Main).is_none() {
+            mobs::pick_up(host, entity, living, dimension);
+            return;
+        }
+    }
 }
 
 // O jogador mais proximo, em qualquer modo de jogo menos espectador.
@@ -113,7 +146,18 @@ fn step(host: &mut dyn ServerHost, id: u32, state: &mut State) -> bool {
         return false;
     };
     let center = [feet[0], (feet[1] + head[1]) / 2.0, feet[2]];
-    let aim = normalize([center[0] - eye[0], center[1] - eye[1], center[2] - eye[2]]);
+    // Mira impecavel: onde o alvo estara quando a bala chegar.
+    let flight = distance(eye, center) / gun.speed.max(0.1);
+    let previous = state.last.replace(center).unwrap_or(center);
+    let ahead: [f64; 3] = std::array::from_fn(|axis| {
+        center[axis] + (center[axis] - previous[axis]).clamp(-1.0, 1.0) * flight
+    });
+    // As balas saem um pouco abaixo dos olhos.
+    let aim = normalize([
+        ahead[0] - eye[0],
+        ahead[1] - (eye[1] - 0.1),
+        ahead[2] - eye[2],
+    ]);
     let yaw = (-aim[0]).atan2(aim[2]).to_degrees() as f32;
     let pitch = -aim[1].clamp(-1.0, 1.0).asin().to_degrees() as f32;
     let _ = entity.set_rotation(host, yaw, pitch);
