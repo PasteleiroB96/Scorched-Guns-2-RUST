@@ -1,0 +1,24 @@
+{
+  "values": [
+    {
+      "id": "scguns:bullet_killed",
+      "required": false
+    },
+    {
+      "id": "scguns:bullet_eliminated",
+      "required": false
+    },
+    {
+      "id": "scguns:bullet_executed",
+      "required": false
+    },
+    {
+      "id": "scguns:bullet_annihilated",
+      "required": false
+    },
+    {
+      "id": "scguns:bullet_decimated",
+      "required": false
+    }
+  ]
+}
