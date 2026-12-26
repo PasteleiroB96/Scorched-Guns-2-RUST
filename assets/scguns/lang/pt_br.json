@@ -34,8 +34,11 @@
   "death.attack.scguns.bullet.decimated": "%1$s foi dizimado por %2$s",
   "death.attack.scguns.bullet.decimated.item": "%1$s foi dizimado por %2$s usando %3$s",
   "death.attack.scguns.bullet.decimated.player": "%1$s foi dizimado por %2$s",
-  "advancement.scguns.first_gun.title": "Armado e Perigoso",
-  "advancement.scguns.first_gun.description": "Consiga a sua primeira arma",
-  "advancement.scguns.marksman.title": "Atirador de Elite",
-  "advancement.scguns.marksman.description": "Acerte um tiro a 40 blocos ou mais"
+  "scguns.desc.musket": "A arma que ampliou a fronteira. Precisa para caçar, confiável para sobreviver na natureza selvagem.",
+  "scguns.desc.flintlock_pistol": "Um dos primeiros projetos de arma de fogo, movido pelo então chamado Pó de Creeper. O pedregulho mostra o começo humilde.",
+  "scguns.desc.handcannon": "A espingarda de diligência da fronteira. Curta, portátil e devastadora à queima-roupa. Ideal para proteger carroções.",
+  "scguns.desc.blunderbuss": "Uma das primeiras escopetas de cano longo, a arma preferida dos guardas de postos comerciais da fronteira.",
+  "scguns.desc.doublet": "Quando um cano não bastava. Dois canos eram a diferença entre jantar e virar o jantar.",
+  "scguns.blueprint.set_recipe": "Definir receita",
+  "scguns.blueprint.recipe_set": "Receita definida"
 }

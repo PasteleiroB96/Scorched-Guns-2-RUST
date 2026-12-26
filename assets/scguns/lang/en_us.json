@@ -34,8 +34,11 @@
   "death.attack.scguns.bullet.decimated": "%1$s was decimated by %2$s",
   "death.attack.scguns.bullet.decimated.item": "%1$s was decimated by %2$s using %3$s",
   "death.attack.scguns.bullet.decimated.player": "%1$s was decimated by %2$s",
-  "advancement.scguns.first_gun.title": "Armed and Dangerous",
-  "advancement.scguns.first_gun.description": "Get your first gun",
-  "advancement.scguns.marksman.title": "Sharpshooter",
-  "advancement.scguns.marksman.description": "Hit a shot from 40 blocks or more"
+  "scguns.desc.musket": "The weapon that widened the frontier. Accurate enough for hunting, reliable enough for survival in the wilderness.",
+  "scguns.desc.flintlock_pistol": "One of the  first successful firearms design using, at the time named, Creeper Dust. Cobblestone construction speaks to the humble beginnings of firearms.",
+  "scguns.desc.handcannon": "The coach gun for the frontier. Short, portable, and devastating at close range. Perfect for protecting wagon trains from hostile encounters.",
+  "scguns.desc.blunderbuss": "An early long barrel Shotgun, The preferred weapon of frontier trading post guards.",
+  "scguns.desc.doublet": "When one barrel wasn't enough. Twin barrels meant the difference between dinner and becoming it.",
+  "scguns.blueprint.set_recipe": "Set recipe",
+  "scguns.blueprint.recipe_set": "Recipe set"
 }
