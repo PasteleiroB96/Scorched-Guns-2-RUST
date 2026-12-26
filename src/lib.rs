@@ -6,6 +6,7 @@ mod bench;
 mod blueprint;
 mod blueprint_screen;
 mod bullets;
+mod effects;
 mod gun_types;
 mod guns;
 mod locks;
@@ -148,6 +149,10 @@ impl Hooks for ScGuns {
         // As chaves das particulas do tiro: o jogo so as resolve aqui, no registro.
         guns::register_particles(registrar);
         poses::register(registrar);
+        let _ = registrar.register_setting(
+            SettingSpec::toggle(guns::DELAY_METER, "Medidor de atraso", false)
+                .tooltip("Mostra, a cada tiro, quanto o servidor demorou para responder"),
+        );
         // A mensagem do botao "Definir receita" da tela do Projeto Antigo (cliente para servidor).
         // E a do clique esquerdo com uma arma, que pede o tiro ao servidor.
         {
@@ -175,6 +180,15 @@ impl Hooks for ScGuns {
                 },
             );
             bullets::keep(tracer);
+            let cue = view.play_to_client_typed::<effects::Cue>(
+                PayloadId("scguns:cue".into()),
+                |value: effects::Cue, _: &mut dyn IPayloadContext| effects::received_cue(value),
+            );
+            let ring = view.play_to_client_typed::<effects::Ring>(
+                PayloadId("scguns:ring".into()),
+                |value: effects::Ring, _: &mut dyn IPayloadContext| effects::received_ring(value),
+            );
+            effects::keep(cue, ring);
             let reload = view.play_to_server_typed::<VarInt>(
                 PayloadId("scguns:reload".into()),
                 |_: VarInt, cx: &mut dyn IPayloadContext| guns::reload(cx),

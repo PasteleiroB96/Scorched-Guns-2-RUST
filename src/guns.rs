@@ -12,6 +12,7 @@ pub mod mobs;
 mod world;
 
 use crate::animation;
+use crate::effects;
 use crate::gun_types;
 use crate::bullets::{self, Tracer};
 use mod_api::serde_json::{self, Value};
@@ -21,7 +22,7 @@ use std::sync::atomic::{AtomicU64, AtomicBool, AtomicU32, Ordering as AtomicOrde
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Instant;
 use crate::locks::{MutexExt, RwLockExt};
-use crate::particles::{muzzle_point, ring_particle, GunParticles, KNOWN};
+use crate::particles::{muzzle_point, GunParticles, KNOWN};
 use crate::sounds::{due, GunSounds};
 
 // Os dados de uma arma, lidos de `data/<namespace>/guns/<arma>.json` a cada recarga dos dados do mundo (um datapack
@@ -130,6 +131,7 @@ impl ServerReloadListener for Listener {
         }
         Ok(<dyn ReloadApply>::new(move || {
             *GUNS.write_guard() = guns;
+            ITEMS.guard().clear();
         }))
     }
 }
@@ -261,19 +263,32 @@ pub fn keep_reload(reload: ToServer<VarInt>) {
 }
 
 // A arma lida dos dados para o item na mao, se for uma delas (no servidor).
+// Os itens das armas ja resolvidos (a chave do item e a arma), refeitos quando os dados sao recarregados.
+static ITEMS: Mutex<Vec<(ItemKey, Arc<Gun>)>> = Mutex::new(Vec::new());
+
 fn gun_for(host: &dyn Host, stack: &ItemStack) -> Option<Arc<Gun>> {
-    let disguised = mobs::disguised_as(stack);
+    let key = |name: &str| Identifier::parse(name).ok().and_then(|id| host.item_key(&id));
+    {
+        let mut items = ITEMS.guard();
+        if items.is_empty() {
+            *items = GUNS
+                .read_guard()
+                .values()
+                .filter_map(|gun| Some((key(&gun.id)?, gun.clone())))
+                .collect();
+        }
+        if let Some((_, gun)) = items.iter().find(|(item, _)| *item == stack.item()) {
+            return Some(gun.clone());
+        }
+    }
+    // So uma besta pode ser uma arma disfarcada; os outros itens nem tem os dados lidos.
+    if key("minecraft:crossbow") != Some(stack.item()) {
+        return None;
+    }
+    let tag = mobs::disguised_as(stack)?;
     GUNS.read_guard()
         .values()
-        .find(|gun| match &disguised {
-            Some(tag) => *tag == Tag::String(gun.id.as_str().into()),
-            None => {
-                Identifier::parse(&gun.id)
-                    .ok()
-                    .and_then(|id| host.item_key(&id))
-                    == Some(stack.item())
-            }
-        })
+        .find(|gun| tag == Tag::String(gun.id.as_str().into()))
         .cloned()
 }
 
@@ -436,8 +451,9 @@ pub fn recoiled(value: i32) -> Result<(), String> {
     Ok(())
 }
 
-// Medidor temporario do atraso: quando foi o clique, quanto o pedido levou ate o servidor (so no mundo local, onde
+// Medidor do atraso (opcao do mod, desligada por padrao): quando foi o clique, quanto o pedido levou ate o servidor (so no mundo local, onde
 // os dois estao no mesmo processo) e o que mostrar na tela.
+pub const DELAY_METER: &str = "delay_meter";
 static CLICK_AT: Mutex<Option<Instant>> = Mutex::new(None);
 static SERVER_GOT: AtomicU64 = AtomicU64::new(0);
 static SERVER_SPENT: AtomicU64 = AtomicU64::new(0);
@@ -473,10 +489,15 @@ fn predict(host: &mut dyn ClientHost, aiming: bool) {
     let (sound_name, wait) = gun.map_or((DEFAULT_FIRE.to_string(), 6), |gun| {
         (gun.sounds.fire().to_string(), gun.rate.max(1) as u32)
     });
-    if let Some(camera) = host.camera() {
-        let play = SoundPlay::at(&sound_name, SoundSource::Players, camera.position);
-        let _ = host.play_local_sound(&play, 0);
-    }
+    let own = effects::Cue {
+        name: sound_name,
+        emitter: player.entity().id(),
+        volume: 1.0,
+        pitch: 1.0,
+        range: effects::SHOT_RANGE,
+        heard_by_emitter: false,
+    };
+    effects::play(host, &own);
     *PENDING_SHOT.guard() = Some(aiming);
     start_recoil(host);
     PREDICTED.fetch_add(1, AtomicOrdering::Relaxed);
@@ -493,7 +514,8 @@ fn predict_tick(host: &mut dyn ClientHost) {
     if left == 0 {
         PREDICTED.store(0, AtomicOrdering::Relaxed);
     }
-    if let Some((got, answer)) = TIMING.guard().take() {
+    let shown = TIMING.guard().take();
+    if let Some((got, answer)) = shown.filter(|_| host.setting_bool(DELAY_METER) == Some(true)) {
         let spent = SERVER_SPENT.load(AtomicOrdering::Relaxed);
         let line = format!("Tiro: chegou em {got} ms, calculo {spent} ms, resposta {answer} ms");
         let _ = host.show_action_bar(Text::literal(line));
@@ -742,6 +764,13 @@ pub fn client_tick(host: &mut dyn ClientHost) {
     animation::tick();
     track_eye(host);
     bullets::client_tick(host);
+    effects::client_tick(host, |name| {
+        PARTICLE_KEYS
+            .guard()
+            .iter()
+            .find(|(known, _)| *known == name)
+            .map(|(_, key)| *key)
+    });
     predict_tick(host);
     track_use(host);
     track_held(host);
@@ -804,33 +833,30 @@ fn with_loaded(stack: &ItemStack, count: i32, round: Option<&str>) -> Option<Ite
     Some(new)
 }
 
-// O som do disparo para os outros jogadores (o atirador ja o ouviu no clique), mais baixo com a distancia.
-fn sound_for_others(host: &mut dyn ServerHost, player: PlayerRef, name: &str, volume: f32) {
-    const HEARD: f64 = 32.0;
-    let (Some(level), Some(at)) = (player.level(host), player.entity().position(host)) else {
-        return;
-    };
-    let low = at.map(|value| value - HEARD);
-    let high = at.map(|value| value + HEARD);
-    for entity in level.entities_in(host, low, high).unwrap_or_default() {
-        let Some(other) = entity.uuid(host).and_then(|uuid| host.player(uuid)) else {
-            continue;
-        };
-        if other.uuid() == player.uuid() {
-            continue;
-        }
-        let Some(there) = entity.position(host) else {
-            continue;
-        };
-        let near = (1.0 - distance(at, there) / HEARD).max(0.0) as f32;
-        let _ = other.play_sound(host, name, SoundSource::Players, volume.min(1.0) * near, 1.0);
-    }
+// Um som de arma do jogador, para quem estiver perto: cada cliente o toca no mundo, acompanhando quem o fez.
+fn sound(host: &mut dyn ServerHost, player: PlayerRef, name: &str, volume: f32, pitch: f32) {
+    cue(host, player.entity(), name, volume, pitch, effects::HANDLING_RANGE, false);
 }
 
-// Toca um som na posicao dos olhos do jogador, para quem estiver perto.
-fn sound(host: &mut dyn ServerHost, player: PlayerRef, name: &str, volume: f32, pitch: f32) {
-    if let (Some(level), Some(at)) = (player.level(host), player.entity().eye_position(host)) {
-        let _ = level.play_sound(host, name, at, SoundSource::Players, volume, pitch);
+pub(crate) fn cue(
+    host: &mut dyn ServerHost,
+    entity: EntityRef,
+    name: &str,
+    volume: f32,
+    pitch: f32,
+    range: f64,
+    heard_by_emitter: bool,
+) {
+    if let (Some(level), Some(at)) = (entity.level(host), entity.eye_position(host)) {
+        let cue = effects::Cue {
+            name: name.to_string(),
+            emitter: entity.id(),
+            volume,
+            pitch,
+            range,
+            heard_by_emitter,
+        };
+        effects::send_cue(host, level, at, cue);
     }
 }
 
@@ -880,21 +906,15 @@ fn send_burst(
         return;
     };
     if ring > 0.0 {
-        // Uma a uma, cada qual no seu ponto do anel: com `count` 0 o jogo usa o deslocamento como velocidade.
-        for _ in 0..count {
-            let rolls = std::array::from_fn(|_| random());
-            let (offset, velocity) = ring_particle(ring, spread, rolls);
-            let from = [at[0] + offset[0], at[1] + offset[1], at[2] + offset[2]];
-            let _ = level.send_particles(
-                host,
-                &ParticleOptions::simple(key),
-                None,
-                from,
-                velocity,
-                1.0,
-                0,
-            );
-        }
+        // O cliente monta o anel: uma mensagem em vez de uma por nuvem.
+        let ring = effects::Ring {
+            particle: name.to_string(),
+            center: at,
+            radius: ring,
+            spread,
+            count,
+        };
+        effects::send_ring(host, level, ring);
         return;
     }
     let _ = level.send_particles(
@@ -1062,7 +1082,9 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> bool {
     };
     let _ = living.hurt_and_break(host, EquipmentSlot::MainHand, gun.wear);
     let _ = player.set_item_cooldown(host, &gun.id, wait);
-    sound_for_others(host, player, gun.sounds.fire(), gun.sounds.fire_volume());
+    // O atirador ja o ouviu no clique.
+    let (name, volume) = (gun.sounds.fire(), gun.sounds.fire_volume());
+    cue(host, player.entity(), name, volume, 1.0, effects::SHOT_RANGE, true);
     queue_shot_sounds(player.uuid(), &gun);
     // O primeiro trecho sai ja, sem esperar o fim do tick.
     let (mut mine, others): (Vec<Bullet>, Vec<Bullet>) = std::mem::take(&mut *BULLETS.guard())
@@ -1118,7 +1140,7 @@ fn normalize(v: [f64; 3]) -> [f64; 3] {
 // mais que isso.
 static RANDOM: Mutex<u64> = Mutex::new(0);
 
-fn random() -> f64 {
+pub fn random() -> f64 {
     let mut state = RANDOM.guard();
     if *state == 0 {
         *state = std::time::SystemTime::now()

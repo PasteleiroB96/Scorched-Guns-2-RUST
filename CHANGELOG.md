@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.16
+
+- Gun sounds are played by each client in the world and follow whoever made them; volume 100% up close, 75% at half range, silent at the range (10 blocks for handling, 32 for shots).
+- Cheaper: gun items are recognised from a cache, mobs share the search for players, the smoke ring is one message, bullet holes are built once and hidden beyond 48 blocks.
+- The delay meter is now a mod setting, off by default.
+- Not built or tested in game yet.
+
 ## 0.15.15
 
 - Multi-pellet shots are much cheaper: nearby entities and blocks are looked up once per volley, impact sound, chips and smoke once per block, and all tracers go in one message. Damage unchanged. A forced door gets one push per shot.

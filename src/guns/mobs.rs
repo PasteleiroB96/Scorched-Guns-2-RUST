@@ -2,6 +2,7 @@
 // atiram com elas. A municao deles e infinita e a arma volta ao chao quando morrem.
 
 use super::*;
+use crate::effects;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -121,7 +122,7 @@ pub fn entity_tick(host: &mut dyn ServerHost, event: &mut EntityTickPostEvent<'_
             return;
         }
     };
-    if family == Family::Pillager {
+    if family == Family::Pillager && (slow || !ARMED.guard().contains_key(&id)) {
         as_crossbow(host, entity, living, &gun, slow);
     }
     // O estado sai do mapa durante o tick, para nenhuma chamada ao jogo ficar com o mapa trancado.
@@ -258,7 +259,7 @@ fn fight(
     };
     // O jogo so enxerga de perto: o mod procura o jogador mais proximo a vista, ate o alcance da familia.
     if slow {
-        state.player = nearest_player(host, level, mob.living(), eye, style.range);
+        state.player = nearest_player(host, level, dimension, mob.living(), eye, style.range);
     }
     let found = state
         .player
@@ -368,38 +369,79 @@ pub(super) fn fire(
             damage: (gun.damage / f64::from(pellets)) as f32,
         });
     }
-    let _ = level.play_sound(
-        host,
-        gun.sounds.fire(),
-        pos,
-        SoundSource::Hostile,
-        gun.sounds.fire_volume(),
-        1.0,
-    );
+    let (name, volume) = (gun.sounds.fire(), gun.sounds.fire_volume());
+    cue(host, entity, name, volume, 1.0, effects::SHOT_RANGE, false);
     spawn_particles(host, level, None, gun, pos, look);
+}
+
+// O jogador em Sobrevivencia ou Aventura mais proximo que o mob consegue ver.
+// Os jogadores achados pela ultima busca (dimensao, relogio, centro e quem), que os mobs proximos dividem.
+struct Seen {
+    dimension: String,
+    clock: u32,
+    center: [f64; 3],
+    players: Vec<u128>,
+}
+
+static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
+// Ate onde do centro da ultima busca um mob ainda a aproveita.
+const SHARE: f64 = 32.0;
+
+fn players_near(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    dimension: &str,
+    eye: [f64; 3],
+    range: f64,
+) -> Vec<u128> {
+    let clock = CLOCK.load(AtomicOrdering::Relaxed);
+    if let Some(seen) = SEEN.guard().as_ref() {
+        if seen.dimension == dimension
+            && clock.wrapping_sub(seen.clock) < LOOK_EVERY
+            && distance(seen.center, eye) <= SHARE
+        {
+            return seen.players.clone();
+        }
+    }
+    // O maior alcance mais a folga, para servir os vizinhos de qualquer familia.
+    let reach = range.max(64.0) + SHARE;
+    let low = eye.map(|value| value - reach);
+    let high = eye.map(|value| value + reach);
+    let mut players = Vec::new();
+    for entity in level.entities_in(host, low, high).unwrap_or_default() {
+        if let Some(uuid) = entity.uuid(host) {
+            if host.player(uuid).is_some() {
+                players.push(uuid);
+            }
+        }
+    }
+    *SEEN.guard() = Some(Seen {
+        dimension: dimension.to_string(),
+        clock,
+        center: eye,
+        players: players.clone(),
+    });
+    players
 }
 
 // O jogador em Sobrevivencia ou Aventura mais proximo que o mob consegue ver.
 fn nearest_player(
     host: &mut dyn ServerHost,
     level: LevelRef,
+    dimension: &str,
     mob: LivingRef,
     eye: [f64; 3],
     range: f64,
 ) -> Option<u128> {
-    let low = eye.map(|value| value - range);
-    let high = eye.map(|value| value + range);
     let mut best: Option<(f64, u128)> = None;
-    for entity in level.entities_in(host, low, high).unwrap_or_default() {
-        let Some(uuid) = entity.uuid(host) else {
-            continue;
-        };
+    for uuid in players_near(host, level, dimension, eye, range) {
         let Some(player) = host.player(uuid) else {
             continue;
         };
         if player.has_infinite_materials(host) != Some(false) {
             continue;
         }
+        let entity = player.entity();
         let Some(at) = entity.position(host) else {
             continue;
         };

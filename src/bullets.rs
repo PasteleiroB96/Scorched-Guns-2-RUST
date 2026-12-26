@@ -90,7 +90,8 @@ impl PayloadCodec for Tracers {
 static MESSAGE: Mutex<Option<ToClient<Tracers>>> = Mutex::new(None);
 // No cliente: os trechos recem-chegados (e se ja foram ouvidos) e as marcas (ponto, normal, idade).
 static TRACERS: Mutex<Vec<(Tracer, bool)>> = Mutex::new(Vec::new());
-static HOLES: Mutex<Vec<([f64; 3], [f64; 3], u32)>> = Mutex::new(Vec::new());
+type Hole = ([f64; 3], [f64; 3], u32, Vec<(i32, i32, u32)>);
+static HOLES: Mutex<Vec<Hole>> = Mutex::new(Vec::new());
 
 pub fn keep(message: ToClient<Tracers>) {
     *MESSAGE.guard() = Some(message);
@@ -120,7 +121,7 @@ fn received(tracer: Tracer) -> Result<(), String> {
             holes.remove(0);
         }
         let normal = face_normal(tracer.to, sub(tracer.to, tracer.from));
-        holes.push((tracer.to, normal, 0));
+        holes.push((tracer.to, normal, 0, hole_pixels(seed_of(tracer.to))));
     }
     TRACERS.guard().push((tracer, false));
     Ok(())
@@ -147,7 +148,7 @@ pub fn client_tick(host: &mut dyn ClientHost) {
         let play = SoundPlay::at("scguns:bullet.flyby", SoundSource::Players, at);
         let _ = host.play_local_sound(&play, 0);
     }
-    HOLES.guard().retain_mut(|(_, _, age)| {
+    HOLES.guard().retain_mut(|(_, _, age, _)| {
         *age += 1;
         *age < HOLE_TICKS
     });
@@ -188,7 +189,11 @@ pub fn render(event: &mut RenderLevelStageEvent<'_>) {
             WorldDepth::Tested,
         ));
     }
-    for &(at, normal, _) in HOLES.guard().iter() {
+    for &(at, normal, _, ref pixels) in HOLES.guard().iter() {
+        // De longe nem da para ver.
+        if length(sub(at, camera)) > 48.0 {
+            continue;
+        }
         let helper = if normal[1].abs() > 0.5 {
             [1.0, 0.0, 0.0]
         } else {
@@ -198,7 +203,7 @@ pub fn render(event: &mut RenderLevelStageEvent<'_>) {
         let up = cross(normal, right);
         // Um pouco para fora da face, para nao brigar com ela.
         let center = add(at, scale(normal, 0.005));
-        for (x, y, color) in hole_pixels(seed_of(at)) {
+        for &(x, y, color) in pixels {
             let low = add(
                 center,
                 add(
