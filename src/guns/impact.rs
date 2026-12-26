@@ -1,4 +1,5 @@
-// O que a bala faz com alguns blocos: solta o que estava dentro (abelhas, farinha de osso) e arromba portas de ferro.
+// What a bullet does to some blocks: releases bees and bone meal, forces iron doors. Linked to: guns (`fly`,
+// `break_if_fragile`), tag `scguns:bullet_forced_doors`.
 
 use super::*;
 

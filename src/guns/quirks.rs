@@ -1,11 +1,5 @@
-// Special interactions of the guns.
-//
-// Linked to:
-// - guns.rs: `shoot` calls `draw_ready`, `wet_powder` and `jump_boost`; `fly` calls `point_blank` and reads `pierce`.
-// - hud.rs: the client's HUD request also tells the server which slot is selected (`held_slot`), used by the draw time.
-// - world.rs: `strike` calls `put_out`.
-// - gun_types.rs: the presets set `draw`, `pierce` and `steady`.
-// - data/scguns/tags/block/: `bullet_puts_out`.
+// Per gun interactions: draw time, wet powder, recoil jump, point blank push, candles and campfires.
+// Linked to: guns, guns/hud, guns/world, gun_types.
 
 use super::*;
 

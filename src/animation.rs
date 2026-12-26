@@ -1,11 +1,5 @@
-// O motor das animacoes das armas na mao (primeira pessoa): so o essencial para elas acontecerem.
-// Cada animacao e um arquivo JSON em `assets/<namespace>/gun_animations/<tipo>/<arma>.json`, lido na recarga dos
-// recursos (resource packs podem trocar ou acrescentar). Uma arma sem arquivo usa a animacao padrao do tipo.
-// Tipos hoje: `shot` (o coice do tiro e o recuo da camera), `aim` (onde a arma termina ao mirar e o zoom), `model` (o
-// modelo da arma em ossos para desenhar a mao com caixas) e `clip` (as animacoes dos ossos: tiro, sacar, recarga),
-// os dois ultimos so para as armas que ja tem. Os hooks que o jogo chama ficam no lib.rs e so
-// repassam para ca. Translacoes em blocos e rotacoes em graus, no espaco da mao: +x direita, +y cima, +z vem para o
-// jogador, e um giro positivo no eixo x levanta o cano.
+// First person drawing of the guns: bone models, animation clips, aiming, kick, player arms and muzzle flash, read from
+// `assets/<ns>/gun_animations/`. Linked to: guns (which clip to play), lib (render_hand).
 
 use mod_api::serde_json::{self, Value};
 use mod_api::*;

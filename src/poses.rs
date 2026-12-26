@@ -1,6 +1,4 @@
-// A pose de apontar (terceira pessoa): o braco esticado, acompanhando a altura do olhar. A pose `spear` do jogo so
-// aponta com lancas de verdade, entao o mod registra as suas: uma a cada 5 graus de inclinacao, porque o jogo diz
-// qual e a entidade ao escolher a pose, mas nao ao aplicar os angulos.
+// Third person one-arm pointing pose (`"pose": "point"` in a bone model). Linked to: animation, lib.
 
 use crate::locks::MutexExt;
 use crate::{animation, guns};

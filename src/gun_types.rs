@@ -1,5 +1,5 @@
-// Os tipos de arma: o `"type"` de um arquivo de arma preenche tudo o que o arquivo nao disser. O que estiver escrito
-// nele vale por cima (objetos sao completados campo a campo; listas sao trocadas inteiras).
+// Presets of `"type"` (pistol, rifle, shotgun): everything a gun file does not say comes from here.
+// Linked to: guns (the reload listener calls `expand` before reading a gun file).
 
 use mod_api::serde_json::{self, json, Value};
 

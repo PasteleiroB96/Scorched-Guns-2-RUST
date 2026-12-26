@@ -1,5 +1,5 @@
-// Scorched Guns para o Horizon (port do Scorched Guns 2): a Bancada de Armas, o Projeto Antigo e a tela dele.
-// A forma do registro segue o "machine sample" do projeto Horizon.
+// Entry point of the mod. Registers blocks, menus, payloads, particles, poses and settings, and forwards every game hook
+// to the module that handles it. Linked to: all modules below. Start here to find who reacts to an event.
 
 mod animation;
 mod bench;
@@ -178,8 +178,8 @@ impl Hooks for ScGuns {
         guns::register_particles(registrar);
         poses::register(registrar);
         let _ = registrar.register_setting(
-            SettingSpec::toggle(guns::DELAY_METER, "Medidor de atraso", false)
-                .tooltip("Mostra, a cada tiro, quanto o servidor demorou para responder"),
+            SettingSpec::toggle(guns::DELAY_METER, "Delay meter", false)
+                .tooltip("Shows, after each shot, how long the server took to answer"),
         );
         // A mensagem do botao "Definir receita" da tela do Projeto Antigo (cliente para servidor).
         // E a do clique esquerdo com uma arma, que pede o tiro ao servidor.

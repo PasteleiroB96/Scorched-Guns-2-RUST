@@ -1,5 +1,5 @@
-// Os efeitos que o cliente faz por conta propria a partir de uma mensagem curta: os sons das armas, que ficam no
-// mundo mas acompanham quem os fez, e o anel de fumaca.
+// Gun sounds that follow whoever made them, and the smoke ring, both built on the client from a short message.
+// Linked to: guns, guns/mobs (they send), particles (`ring_particle`).
 
 use crate::locks::MutexExt;
 use crate::particles::ring_particle;

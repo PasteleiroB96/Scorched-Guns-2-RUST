@@ -1,9 +1,6 @@
-// As armas: o clique esquerdo com uma arma na mao principal pede um tiro ao servidor, que confere tudo (a arma
-// na mao, o intervalo e a municao), gasta a municao e dispara uma bala, calculada pelo proprio mod (veja bullets.rs),
-// sem usar flechas. As armas de Metralha (Canhao de Mao,
-// Bacamarte e Duplete) soltam varias pelotas por tiro, com o dano do tiro repartido entre elas e uma pequena
-// dispersao; as outras soltam 1 bala. A arma leva a municao carregada dentro dela (custom_data.loaded)
-// e a tecla de recarga a enche com a do inventario. A bala quebra blocos frageis no caminho.
+// Core of the guns: loading `data/<ns>/guns/*.json`, firing, reloading, recoil, client prediction, bullet flight and
+// block breaking. Linked to: gun_types (presets), the guns/ submodules, bullets (tracers), effects (sounds, smoke),
+// animation (first person), lib (hooks).
 
 mod ammo;
 mod impact;
@@ -539,7 +536,7 @@ fn predict_tick(host: &mut dyn ClientHost) {
     let shown = TIMING.guard().take();
     if let Some((got, answer)) = shown.filter(|_| host.setting_bool(DELAY_METER) == Some(true)) {
         let spent = SERVER_SPENT.load(AtomicOrdering::Relaxed);
-        let line = format!("Tiro: chegou em {got} ms, calculo {spent} ms, resposta {answer} ms");
+        let line = format!("Shot: received in {got} ms, computed in {spent} ms, reply in {answer} ms");
         let _ = host.show_action_bar(Text::literal(line));
     }
 }

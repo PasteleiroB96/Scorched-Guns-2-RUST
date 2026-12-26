@@ -1,13 +1,5 @@
-// Headshots: any projectile whose path crosses a creature's head box deals 1.5x damage (vanilla critical).
-//
-// Linked to:
-// - guns.rs: `fly` asks for the head box of nearby creatures (`head_box`, `crosses`) and calls `effects`.
-// - lib.rs: `hears_projectile_impacts`, `projectile_impact` (`impact`) and `living_incoming_damage` (`damage`) cover
-//   arrows, tridents, snowballs and projectiles of other mods.
-// - data/scguns/tags/entity_type/no_head.json: creatures without a separate head.
-//
-// The measures of the vanilla creatures come from the original Scorched Guns 2 (`BoundingBoxManager`), in 1/16 of a
-// block. Other creatures get a box centred on their eyes.
+// Headshots for bullets and other projectiles (1.5x). Head boxes of vanilla creatures from the original mod.
+// Linked to: guns (`fly`), lib (projectile and damage hooks), tag `scguns:no_head`.
 
 use super::*;
 

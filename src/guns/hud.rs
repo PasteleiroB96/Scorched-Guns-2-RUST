@@ -1,13 +1,4 @@
-// The ammo HUD (bottom right corner): "rounds in the gun / capacity" on top, the ammo carried in the inventory below,
-// and the icon of the ammo on the left.
-//
-// Linked to:
-// - lib.rs: registers the two messages (`scguns:hud_ask`, `scguns:hud`) and calls `render` from `render_gui_post`.
-// - guns.rs: `client_tick` calls `client_tick` here; the gun data, magazine and reload state come from guns.rs.
-// - ammo.rs: which ammo the gun is using and where it is in the inventory.
-//
-// The server holds the gun data, so the client asks for it a few times a second while a gun is held. This also works
-// on a dedicated server.
+// Ammo HUD in the bottom right corner and the two messages that feed it. Linked to: guns, guns/ammo, guns/quirks, lib.
 
 use super::*;
 

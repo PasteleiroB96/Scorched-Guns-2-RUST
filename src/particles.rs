@@ -1,19 +1,5 @@
-// As particulas do tiro de uma arma (o clarao e a fumaca), lidas do arquivo dela (`data/<namespace>/guns/<arma>.json`).
-// Tudo e opcional e nada aqui para o mod: um campo do tipo errado, um tipo de particula que o mod nao conhece ou um
-// item mal formado so deixa aquele item de fora, e o resto continua valendo.
-//
-//   "particles": [
-//     { "type": "scguns:muzzle_flash" },
-//     { "type": "scguns:muzzle_flash", "offset": [0.0, 0.0, -0.08] },
-//     { "type": "scguns:gun_smoke", "count": 12, "spread": 0.2, "speed": 0.03, "delay": 5 }
-//   ],
-//   "muzzle": [0.0, 0.0, 0.0]
-//
-// Cada item de `particles` e uma rajada: `type` e o tipo (precisa estar em KNOWN), `count` quantas (1 a 64, padrao 1),
-// `spread` o quanto se espalham, em blocos (0 a 4, padrao 0), `speed` a velocidade (0 a 2, padrao 0), `delay` quantos
-// ticks depois do tiro saem (0 a 100, padrao 0) e `offset` um deslocamento so dessa rajada, como o `muzzle` (padrao
-// nenhum). Saem de onde a flecha nasce; `muzzle` ([direita, cima, a frente], em blocos, de -4 a 4) desloca esse ponto,
-// no referencial do olhar de quem atira. O servidor as manda a todos que estao perto.
+// The `particles` block of a gun file and the math of the muzzle point and smoke ring. `KNOWN` lists the particle
+// types a gun may use. Linked to: guns, effects.
 
 use mod_api::serde_json::Value;
 

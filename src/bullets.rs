@@ -1,5 +1,5 @@
-// As balas do mod: o servidor as calcula sozinho (sem entidade), e cada cliente desenha o rastro, as marcas de tiro
-// e toca o zunido a partir das mensagens que recebe.
+// Client side of the bullets: tracers, bullet holes and the flyby sound, plus the network message with the flight
+// segments and the segment/box test. Linked to: guns (the server flies the bullets and sends the segments).
 
 use crate::locks::MutexExt;
 use mod_api::*;

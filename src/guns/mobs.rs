@@ -1,5 +1,5 @@
-// Mobs com armas: esqueletos, zumbis e pillagers (de qualquer mod) pegam armas caidas quando estao de maos vazias e
-// atiram com elas. A municao deles e infinita e a arma volta ao chao quando morrem.
+// Skeletons, zombies and pillagers (modded ones too) pick up dropped guns and shoot. Range and accuracy per family
+// are in `Family::style`. Linked to: guns (bullets), lib (entity tick and death).
 
 use super::*;
 use crate::effects;

@@ -1,5 +1,5 @@
-// A municao: cada arquivo `data/<namespace>/ammo/<id do item>.json` diz em que tipos de arma ela entra e o que ela
-// faz a mais no alvo.
+// Ammo files (`data/<ns>/ammo/*.json`): which gun types accept them, damage, bonuses and effects.
+// Linked to: guns (loading and firing), guns/hud, guns/mobs.
 
 use super::*;
 use std::collections::BTreeMap;

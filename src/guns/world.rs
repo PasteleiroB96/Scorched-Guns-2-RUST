@@ -1,4 +1,5 @@
-// Como o mundo reage aos tiros: som e lascas por material, sino, alvo, TNT, agua e o barulho que os mobs ouvem.
+// How the world reacts to a shot: impact sound and chips, bells, targets, TNT, water and noise that alerts mobs.
+// Linked to: guns (`fly`, `shoot`), block tags in `data/scguns/tags/block/`.
 
 use super::*;
 use std::collections::BTreeSet;

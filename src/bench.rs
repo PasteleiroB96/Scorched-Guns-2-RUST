@@ -1,5 +1,5 @@
-// A Gun Bench: 10 espacos de ingredientes (cada um com seu papel), o blueprint e o resultado.
-// As posicoes dos espacos sao as do Gun Bench original (176 x 166).
+// The Gun Bench: its slots, recipes and menu. Linked to: blueprint (the bench only makes the recipe stored in the
+// blueprint), blueprint_screen (same slot positions), lib (registration).
 
 use mod_api::*;
 use std::sync::RwLock;

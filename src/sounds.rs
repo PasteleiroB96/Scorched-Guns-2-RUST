@@ -1,21 +1,4 @@
-// Os sons de uma arma, lidos do bloco `sounds` do arquivo dela (`data/<namespace>/guns/<arma>.json`). Tudo e
-// opcional e nada aqui para o mod: um bloco que falta, um campo do tipo errado, um nome invalido ou um item mal
-// formado de uma lista so deixa aquele som de fora, e o resto continua valendo.
-//
-//   "sounds": {
-//     "fire": "scguns:item.blackpowder.fire",                    o som do tiro (sem ele vale DEFAULT_FIRE)
-//     "fire_volume": 2.0,                                         o volume do tiro (padrao 1, ate 4); veja abaixo
-//     "reload": [[0.21, "scguns:item.slap.slap"], [1.5, "scguns:item.rack.rack", 0.8, 1.0]],
-//     "shot": [[0.21, "scguns:item.gun_sounds.metal"]]            sons que tocam logo depois do tiro
-//   }
-//
-// Cada item de uma lista e `[segundos, som]` e, se quiser, `volume` e `tom` no fim (o padrao e 1 e 1). Os segundos
-// contam do comeco da recarga (ou do tiro), como o `sound_effects` das animacoes, e viram ticks (20 por segundo).
-// Os sons em si (`.ogg`) ficam em `assets/<namespace>/sounds/` e entram no `sounds.json` do namespace.
-//
-// O volume decide ate onde o tiro e ouvido: no jogo o alcance de um som e 16 blocos vezes o volume (nunca menos de 16)
-// e ele enfraquece em linha reta ate sumir nesse limite. Com volume 1 o tiro chega mudo aos 16 blocos; com 2 chega
-// ate 32 e aos 16 ainda toca pela metade. Um volume acima de 1 nao deixa o tiro mais alto de perto.
+// The `sounds` block of a gun file: fire sound and the timed reload and shot cues. Linked to: guns.
 
 use mod_api::serde_json::Value;
 

@@ -1,7 +1,5 @@
-// A tela do Projeto Antigo: uma tela propria do mod (mod_screen), desenhada toda no cliente com a folha azul
-// do mod original (textures/gui/blueprint.png). As posicoes dos espacos sao as da bancada, que usa as mesmas
-// coordenadas da imagem. "Definir receita" manda a pagina escolhida ao servidor (uma mensagem de um numero),
-// que grava a receita no Projeto da mao principal; a folha ganha um visto verde (blueprint_check.png).
+// Client screen of the blueprint: recipe pages with the name and description of each gun (from the lang files).
+// Linked to: blueprint (sends the chosen page to the server), bench (recipes).
 
 use crate::bench;
 use mod_api::*;
@@ -83,31 +81,18 @@ fn inside(point: [f32; 2], rect: [f32; 4]) -> bool {
         && point[1] < rect[1] + rect[3]
 }
 
-// Nome e descricao de cada arma.
-fn info(id: &str) -> (&'static str, &'static str) {
-    match id {
-        "scguns:musket" => (
-            "Mosquete",
-            "A arma que ampliou a fronteira. Precisa para ca\u{00e7}ar, confi\u{00e1}vel para sobreviver na natureza selvagem.",
-        ),
-        "scguns:flintlock_pistol" => (
-            "Pistola de Pederneira",
-            "Um dos primeiros projetos de arma de fogo, movido pelo ent\u{00e3}o chamado P\u{00f3} de Creeper. O pedregulho mostra o come\u{00e7}o humilde.",
-        ),
-        "scguns:handcannon" => (
-            "Canh\u{00e3}o de M\u{00e3}o",
-            "A espingarda de dilig\u{00ea}ncia da fronteira. Curta, port\u{00e1}til e devastadora \u{00e0} queima-roupa. Ideal para proteger carro\u{00e7}\u{00f5}es.",
-        ),
-        "scguns:blunderbuss" => (
-            "Bacamarte",
-            "Uma das primeiras escopetas de cano longo, a arma preferida dos guardas de postos comerciais da fronteira.",
-        ),
-        "scguns:doublet" => (
-            "Duplete",
-            "Quando um cano n\u{00e3}o bastava. Dois canos eram a diferen\u{00e7}a entre jantar e virar o jantar.",
-        ),
-        _ => ("", ""),
-    }
+// Name and description of a gun, in the player's language (lang files: `item.*` and `scguns.desc.*`).
+fn info(host: &dyn ClientHost, id: &str) -> (String, String) {
+    let short = id.split_once(':').map_or(id, |(_, path)| path);
+    (
+        tr(host, &format!("item.scguns.{short}")),
+        tr(host, &format!("scguns.desc.{short}")),
+    )
+}
+
+// The text of a translation key, or the key itself when there is none.
+fn tr(host: &dyn ClientHost, key: &str) -> String {
+    host.translate(key).unwrap_or_else(|| key.to_string())
 }
 
 // O som de virar a pagina do livro do Minecraft, so para este jogador (som de interface do cliente).
@@ -204,10 +189,10 @@ pub fn draw(host: &dyn ClientHost, event: &mut ScreenRenderPostEvent<'_>) {
     );
 
     // O nome da arma (acima da linha da folha) e a descricao, quebrada em linhas.
-    let (name, description) = info(def.result);
+    let (name, description) = info(host, def.result);
     event
         .draw
-        .text(name, [ox + 28.0, oy + 77.0], TEXT_COLOR, false);
+        .text(&name, [ox + 28.0, oy + 77.0], TEXT_COLOR, false);
     let mut line = String::new();
     let mut y = oy + 92.0;
     let mut drawn = 0;
@@ -250,16 +235,20 @@ pub fn draw(host: &dyn ClientHost, event: &mut ScreenRenderPostEvent<'_>) {
     }
 
     // Os botoes. Com a receita ja definida, o botao de baixo fica apagado.
-    let set_label = if selected {
-        "Receita definida"
-    } else {
-        "Definir receita"
-    };
+    let set_label = tr(
+        host,
+        if selected {
+            "scguns.blueprint.recipe_set"
+        } else {
+            "scguns.blueprint.set_recipe"
+        },
+    );
+    let done_label = tr(host, "gui.done");
     let buttons = [
         (layout.prev, "<", true),
         (layout.next, ">", true),
-        (layout.done, "Conclu\u{00ed}do", true),
-        (layout.set, set_label, !selected),
+        (layout.done, done_label.as_str(), true),
+        (layout.set, set_label.as_str(), !selected),
     ];
     for (rect, label, active) in buttons {
         let highlighted = active && inside(mouse, rect);

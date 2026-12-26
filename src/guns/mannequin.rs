@@ -1,6 +1,5 @@
-// O Manequim (`minecraft:mannequin`) como cobaia: com uma arma na mao, um clique direito de mao vazia o faz mirar no
-// jogador e dar um tiro; agachado, o clique liga ou desliga o modo em que ele atira sem parar. Serve para ver o que os
-// outros jogadores veriam.
+// Test dummy: right click a `minecraft:mannequin` holding a gun (empty hand) to be shot; sneak to toggle repeat.
+// Linked to: guns, guns/mobs (same firing code), lib.
 
 use super::*;
 use std::collections::BTreeMap;
