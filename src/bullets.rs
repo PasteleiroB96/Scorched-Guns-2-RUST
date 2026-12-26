@@ -59,22 +59,61 @@ impl PayloadCodec for Tracer {
     }
 }
 
-static MESSAGE: Mutex<Option<ToClient<Tracer>>> = Mutex::new(None);
+// Os trechos de uma leva, numa mensagem so.
+pub struct Tracers(pub Vec<Tracer>);
+
+const MAX_TRACERS: usize = 256;
+
+impl PayloadCodec for Tracers {
+    fn encode(&self, writer: &mut PayloadWriter) {
+        let count = self.0.len().min(MAX_TRACERS);
+        writer.var_int(count as i32);
+        for tracer in &self.0[..count] {
+            tracer.encode(writer);
+        }
+    }
+
+    fn decode(reader: &mut PayloadReader<'_>) -> Result<Self, PayloadDecodeError> {
+        let count = (reader.var_int()?.max(0) as usize).min(MAX_TRACERS);
+        let mut all = Vec::with_capacity(count);
+        for _ in 0..count {
+            all.push(Tracer::decode(reader)?);
+        }
+        Ok(Tracers(all))
+    }
+
+    fn schema(_: &mut Vec<std::any::TypeId>) -> u64 {
+        payload_schema_leaf("scguns:tracers/1")
+    }
+}
+
+static MESSAGE: Mutex<Option<ToClient<Tracers>>> = Mutex::new(None);
 // No cliente: os trechos recem-chegados (e se ja foram ouvidos) e as marcas (ponto, normal, idade).
 static TRACERS: Mutex<Vec<(Tracer, bool)>> = Mutex::new(Vec::new());
 static HOLES: Mutex<Vec<([f64; 3], [f64; 3], u32)>> = Mutex::new(Vec::new());
 
-pub fn keep(message: ToClient<Tracer>) {
+pub fn keep(message: ToClient<Tracers>) {
     *MESSAGE.guard() = Some(message);
 }
 
-pub fn send(host: &mut dyn ServerHost, level: LevelRef, tracer: Tracer) {
-    if let Some(token) = MESSAGE.guard().as_ref() {
-        let _ = token.send_near(host, level, tracer.from, 96.0, None, &tracer);
+pub fn send(host: &mut dyn ServerHost, level: LevelRef, mut tracers: Vec<Tracer>) {
+    let message = MESSAGE.guard();
+    let Some(token) = message.as_ref() else {
+        return;
+    };
+    while !tracers.is_empty() {
+        let rest = tracers.split_off(tracers.len().min(MAX_TRACERS));
+        let at = tracers[0].from;
+        let _ = token.send_near(host, level, at, 96.0, None, &Tracers(tracers));
+        tracers = rest;
     }
 }
 
-pub fn received(tracer: Tracer) -> Result<(), String> {
+pub fn received_all(tracers: Tracers) -> Result<(), String> {
+    tracers.0.into_iter().try_for_each(received)
+}
+
+fn received(tracer: Tracer) -> Result<(), String> {
     if tracer.hit_block {
         let mut holes = HOLES.guard();
         if holes.len() >= MAX_HOLES {

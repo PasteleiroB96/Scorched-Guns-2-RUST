@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.15
+
+- Multi-pellet shots are much cheaper: nearby entities and blocks are looked up once per volley, impact sound, chips and smoke once per block, and all tracers go in one message. Damage unchanged. A forced door gets one push per shot.
+- The temporary delay meter also shows the server's time for the shot.
+- Not built or tested in game yet.
+
 ## 0.15.14
 
 - Recoil, flash and the shot sound happen on the click; the bullet flies its first stretch as soon as the server gets the shot. Other players now get the shot sound individually.

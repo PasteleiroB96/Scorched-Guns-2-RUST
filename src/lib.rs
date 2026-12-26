@@ -168,9 +168,11 @@ impl Hooks for ScGuns {
                 |value: VarInt, _: &mut dyn IPayloadContext| guns::recoiled(value.0),
             );
             guns::keep_recoil(recoil);
-            let tracer = view.play_to_client_typed::<bullets::Tracer>(
+            let tracer = view.play_to_client_typed::<bullets::Tracers>(
                 PayloadId("scguns:tracer".into()),
-                |value: bullets::Tracer, _: &mut dyn IPayloadContext| bullets::received(value),
+                |value: bullets::Tracers, _: &mut dyn IPayloadContext| {
+                    bullets::received_all(value)
+                },
             );
             bullets::keep(tracer);
             let reload = view.play_to_server_typed::<VarInt>(

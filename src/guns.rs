@@ -16,7 +16,7 @@ use crate::gun_types;
 use crate::bullets::{self, Tracer};
 use mod_api::serde_json::{self, Value};
 use mod_api::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, AtomicBool, AtomicU32, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Instant;
@@ -440,6 +440,7 @@ pub fn recoiled(value: i32) -> Result<(), String> {
 // os dois estao no mesmo processo) e o que mostrar na tela.
 static CLICK_AT: Mutex<Option<Instant>> = Mutex::new(None);
 static SERVER_GOT: AtomicU64 = AtomicU64::new(0);
+static SERVER_SPENT: AtomicU64 = AtomicU64::new(0);
 static TIMING: Mutex<Option<(u64, u64)>> = Mutex::new(None);
 // Tiros que o cliente ja mostrou e o servidor ainda nao confirmou, e os ticks ate desistir deles e ate o proximo.
 static PREDICTED: AtomicU32 = AtomicU32::new(0);
@@ -493,7 +494,8 @@ fn predict_tick(host: &mut dyn ClientHost) {
         PREDICTED.store(0, AtomicOrdering::Relaxed);
     }
     if let Some((got, answer)) = TIMING.guard().take() {
-        let line = format!("Tiro: chegou ao servidor em {got} ms, resposta em {answer} ms");
+        let spent = SERVER_SPENT.load(AtomicOrdering::Relaxed);
+        let line = format!("Tiro: chegou em {got} ms, calculo {spent} ms, resposta {answer} ms");
         let _ = host.show_action_bar(Text::literal(line));
     }
 }
@@ -761,7 +763,9 @@ pub fn fire(aim: i32, cx: &mut dyn IPayloadContext) -> Result<(), String> {
     if let Some(click) = *CLICK_AT.guard() {
         SERVER_GOT.store(click.elapsed().as_millis() as u64, AtomicOrdering::Relaxed);
     }
+    let started = Instant::now();
     let shot = shoot(host, player, aiming);
+    SERVER_SPENT.store(started.elapsed().as_millis() as u64, AtomicOrdering::Relaxed);
     // O tiro saiu: avisa o atirador para o cliente dele dar o recuo da camera (e se estava mirando).
     if shot {
         if let Some(token) = RECOIL_MSG.guard().as_ref() {
@@ -1064,7 +1068,9 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> bool {
     let (mut mine, others): (Vec<Bullet>, Vec<Bullet>) = std::mem::take(&mut *BULLETS.guard())
         .into_iter()
         .partition(|bullet| bullet.shot == shot);
-    mine.retain_mut(|bullet| fly(host, bullet));
+    let mut batch = Batch::default();
+    mine.retain_mut(|bullet| fly(host, bullet, &mut batch));
+    batch.send(host);
     BULLETS.guard().extend(others.into_iter().chain(mine));
     if let Some(level) = player.level(host) {
         spawn_particles(host, level, Some(player.uuid()), &gun, pos, look);
@@ -1337,7 +1343,9 @@ pub fn server_tick(host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
     if bullets.is_empty() {
         return;
     }
-    bullets.retain_mut(|bullet| fly(host, bullet));
+    let mut batch = Batch::default();
+    bullets.retain_mut(|bullet| fly(host, bullet, &mut batch));
+    batch.send(host);
     BULLETS.guard().extend(bullets);
 }
 
@@ -1398,23 +1406,86 @@ fn shield_stops(host: &mut dyn ServerHost, victim: EntityRef, bullet: &Bullet) -
 }
 
 // A bala parada no ar: um risco curto onde ela esta, reenviado a cada tick.
-fn show_still(host: &mut dyn ServerHost, level: LevelRef, bullet: &Bullet) {
+fn show_still(batch: &mut Batch, bullet: &Bullet) {
     let direction = normalize(bullet.velocity);
-    bullets::send(
-        host,
-        level,
+    batch.tracers.push((
+        bullet.dimension.clone(),
         Tracer {
             from: std::array::from_fn(|axis| bullet.at[axis] - direction[axis] * 0.6),
             to: bullet.at,
             first: true,
             hit_block: false,
         },
-    );
+    ));
 }
 
 // Um tick de voo: para na primeira parede (quebrando os blocos frageis) ou na primeira criatura do caminho. Devolve
 // se a bala continua.
-fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet) -> bool {
+// Uma entidade viva por perto: a referencia, a caixa e o uuid.
+type Near = (EntityRef, [[f64; 3]; 2], Option<u128>);
+
+// O que as balas de uma mesma leva (um tiro, ou um tick) dividem, para nao perguntar tudo de novo a cada pelota.
+#[derive(Default)]
+struct Batch {
+    // Blocos ja conferidos sem nada fragil para quebrar, e sem agua.
+    swept: BTreeSet<[i32; 3]>,
+    dry: BTreeSet<[i32; 3]>,
+    // Blocos que ja fizeram som, fumaca e lascas, e portas ja arrombadas.
+    struck: BTreeSet<[i32; 3]>,
+    doors: BTreeSet<[i32; 3]>,
+    // A ultima busca de entidades: a caixa e o que havia nela.
+    near: Option<([f64; 3], [f64; 3], Vec<Near>)>,
+    // Os trechos de voo, por dimensao, enviados juntos no fim.
+    tracers: Vec<(String, Tracer)>,
+}
+
+impl Batch {
+    // As entidades vivas na caixa; uma busca maior serve as pelotas seguintes.
+    fn living(
+        &mut self,
+        host: &mut dyn ServerHost,
+        level: LevelRef,
+        low: [f64; 3],
+        high: [f64; 3],
+    ) -> &[Near] {
+        let covered = self.near.as_ref().is_some_and(|(min, max, _)| {
+            (0..3).all(|axis| min[axis] <= low[axis] && max[axis] >= high[axis])
+        });
+        if !covered {
+            let low = low.map(|value| value - 3.0);
+            let high = high.map(|value| value + 3.0);
+            let mut found = Vec::new();
+            for entity in level.entities_in(host, low, high).unwrap_or_default() {
+                if host.living(entity).is_none() {
+                    continue;
+                }
+                let Some(corners) = entity.bounding_box(host) else {
+                    continue;
+                };
+                found.push((entity, corners, entity.uuid(host)));
+            }
+            self.near = Some((low, high, found));
+        }
+        self.near
+            .as_ref()
+            .map_or(&[][..], |(_, _, found)| found.as_slice())
+    }
+
+    fn send(mut self, host: &mut dyn ServerHost) {
+        while let Some((dimension, _)) = self.tracers.first().cloned() {
+            let (here, rest): (Vec<_>, Vec<_>) = self
+                .tracers
+                .into_iter()
+                .partition(|(other, _)| *other == dimension);
+            self.tracers = rest;
+            if let Some(level) = host.level(&dimension) {
+                bullets::send(host, level, here.into_iter().map(|(_, tracer)| tracer).collect());
+            }
+        }
+    }
+}
+
+fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet, batch: &mut Batch) -> bool {
     // A bala segue mesmo que quem atirou tenha morrido ou saido.
     let Some(level) = host.level(&bullet.dimension) else {
         return false;
@@ -1426,7 +1497,7 @@ fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet) -> bool {
         // Um tick igual e so o do proprio disparo; dois ou mais, o mundo esta parado.
         bullet.stalled = bullet.stalled.saturating_add(1);
         if bullet.stalled > 1 {
-            show_still(host, level, bullet);
+            show_still(batch, bullet);
         }
         return true;
     }
@@ -1459,7 +1530,13 @@ fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet) -> bool {
         to = hit.location;
         struck = Some(hit.block);
         // Uma porta arrombada nao fica com a marca do tiro.
-        wall = !(bullet.gun.heavy && impact::force_door(host, level, hit.block, bullet.velocity));
+        wall = !(bullet.gun.heavy && {
+            // A porta leva um empurrao por leva, e nao um por pelota.
+            let column = [hit.block[0], 0, hit.block[2]];
+            batch.doors.contains(&column)
+                || (impact::force_door(host, level, hit.block, bullet.velocity)
+                    && batch.doors.insert(column))
+        });
         break;
     }
     // Os frageis sem colisao (tochas, por exemplo).
@@ -1472,20 +1549,17 @@ fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet) -> bool {
             bullet.gun.heavy,
             &bullet.dimension,
             bullet.owner,
+            &mut batch.swept,
         );
     }
     let low = std::array::from_fn(|axis| from[axis].min(to[axis]) - 1.0);
     let high = std::array::from_fn(|axis| from[axis].max(to[axis]) + 1.0);
     let mut target: Option<(f64, EntityRef)> = None;
-    for entity in level.entities_in(host, low, high).unwrap_or_default() {
+    for &(entity, corners, uuid) in batch.living(host, level, low, high) {
         // O atirador so e ignorado na saida do cano.
-        let own = bullet.age == 1 && entity.uuid(host) == Some(bullet.owner);
-        if host.living(entity).is_none() || own {
+        if bullet.age == 1 && uuid == Some(bullet.owner) {
             continue;
         }
-        let Some(corners) = entity.bounding_box(host) else {
-            continue;
-        };
         if let Some(t) = bullets::hit_box(from, to, corners) {
             if target.is_none_or(|(best, _)| t < best) {
                 target = Some((t, entity));
@@ -1499,20 +1573,22 @@ fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet) -> bool {
     // O alvo, a TNT, o sino, o som e as lascas do bloco; a TNT nao fica com marca.
     let mut stopped = false;
     if let Some(pos) = struck.filter(|_| wall && target.is_none()) {
-        stopped = true;
-        wall = world::strike(host, level, pos, to, &bullet.dimension);
+        // Som, lascas e fumaca uma vez por bloco; a marca fica para cada pelota.
+        if batch.struck.insert(pos) {
+            stopped = true;
+            wall = world::strike(host, level, pos, to, &bullet.dimension);
+        }
     }
     let first = bullet.age == 1;
-    bullets::send(
-        host,
-        level,
+    batch.tracers.push((
+        bullet.dimension.clone(),
         Tracer {
             from: if first { bullet.muzzle } else { from },
             to,
             first,
             hit_block: wall,
         },
-    );
+    ));
     if let Some((_, victim)) = target {
         if shield_stops(host, victim, bullet) {
             send_burst(host, level, "minecraft:crit", to, 0.05, 0.1, 4, 0.0);
@@ -1543,9 +1619,11 @@ fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet) -> bool {
     }
     if stopped {
         send_burst(host, level, "minecraft:smoke", to, 0.03, 0.01, 3, 0.0);
+    }
+    if struck.is_some() && target.is_none() && (stopped || wall) {
         return false;
     }
-    if !world::water(host, level, bullet, from, to) {
+    if !world::water(host, level, bullet, from, to, &mut batch.dry) {
         return false;
     }
     bullet.at = to;
@@ -1568,6 +1646,7 @@ fn sweep(
     heavy: bool,
     dimension: &str,
     shooter: u128,
+    swept: &mut BTreeSet<[i32; 3]>,
 ) {
     let length = distance(from, to);
     let dir = [
@@ -1586,7 +1665,11 @@ fn sweep(
         ];
         if tested != Some(pos) {
             tested = Some(pos);
-            break_if_fragile(host, level, pos, heavy, dimension, shooter);
+            if !swept.contains(&pos)
+                && !break_if_fragile(host, level, pos, heavy, dimension, shooter)
+            {
+                swept.insert(pos);
+            }
         }
         if along >= length + 0.3 {
             break;

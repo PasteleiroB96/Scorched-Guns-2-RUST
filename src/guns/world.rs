@@ -1,6 +1,7 @@
 // Como o mundo reage aos tiros: som e lascas por material, sino, alvo, TNT, agua e o barulho que os mobs ouvem.
 
 use super::*;
+use std::collections::BTreeSet;
 
 const BELLS: &str = "scguns:bullet_rings";
 const TARGETS: &str = "scguns:bullet_targets";
@@ -134,6 +135,7 @@ pub(super) fn water(
     bullet: &mut Bullet,
     from: [f64; 3],
     to: [f64; 3],
+    dry: &mut BTreeSet<[i32; 3]>,
 ) -> bool {
     if !bullet.wet {
         let steps = (distance(from, to) / 0.5).ceil().max(1.0) as u32;
@@ -142,7 +144,12 @@ pub(super) fn water(
             let at: [f64; 3] =
                 std::array::from_fn(|axis| from[axis] + (to[axis] - from[axis]) * part);
             let pos = at.map(|value| value.floor() as i32);
-            if in_tag(host, level, pos, WATER) {
+            if dry.contains(&pos) {
+                continue;
+            }
+            if !in_tag(host, level, pos, WATER) {
+                dry.insert(pos);
+            } else {
                 bullet.wet = true;
                 send_burst(host, level, "minecraft:splash", at, 0.15, 0.2, 14, 0.0);
                 let _ = level.play_sound(
