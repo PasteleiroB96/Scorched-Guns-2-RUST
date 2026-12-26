@@ -47,6 +47,8 @@ struct State {
     // O jogador mirado e onde o alvo estava no tick anterior (para antecipar).
     player: Option<u128>,
     last: Option<[f64; 3]>,
+    // Whether the target was visible at the last check.
+    sees: bool,
 }
 
 // Os mobs armados, pelo numero da entidade.
@@ -56,9 +58,21 @@ static CLOCK: AtomicU32 = AtomicU32::new(0);
 const LOOK_EVERY: u32 = 10;
 // O tempo para mirar antes do primeiro tiro.
 const AIM_TICKS: i32 = 20;
+const CLEAN_EVERY: u32 = 200;
+// The line of sight is a raycast: checked every few ticks, not on every one.
+const SIGHT_EVERY: u32 = 4;
 
-pub fn tick() {
-    CLOCK.fetch_add(1, AtomicOrdering::Relaxed);
+pub fn tick(host: &mut dyn ServerHost) {
+    let clock = CLOCK.fetch_add(1, AtomicOrdering::Relaxed);
+    // Forget the armed mobs that died far away or were unloaded.
+    if clock % CLEAN_EVERY == 0 {
+        let ids: Vec<u32> = ARMED.guard().keys().copied().collect();
+        for id in ids {
+            if host.entity(id).is_none() {
+                ARMED.guard().remove(&id);
+            }
+        }
+    }
 }
 
 // Pelas tags do jogo (onde os mods costumam por os seus) e, por garantia, pelo nome.
@@ -131,6 +145,7 @@ pub fn entity_tick(host: &mut dyn ServerHost, event: &mut EntityTickPostEvent<'_
         rounds: gun.magazine,
         player: None,
         last: None,
+        sees: false,
     });
     fight(host, entity, id, event.dimension, family, &gun, &mut state, slow);
     ARMED.guard().insert(id, state);
@@ -277,7 +292,12 @@ fn fight(
     let center = [feet[0], (feet[1] + head[1]) / 2.0, feet[2]];
     let previous = state.last.replace(center);
     let away = distance(eye, center);
-    if away > style.range || mob.living().has_line_of_sight(host, target) != Some(true) {
+    // Always checked right before a shot, so no mob shoots through a wall it was not behind a moment ago.
+    let tick = CLOCK.load(AtomicOrdering::Relaxed).wrapping_add(id);
+    if away <= style.range && (state.wait == 0 || tick % SIGHT_EVERY == 0) {
+        state.sees = mob.living().has_line_of_sight(host, target) == Some(true);
+    }
+    if away > style.range || !state.sees {
         state.wait = state.wait.max(AIM_TICKS / 2);
         return;
     }

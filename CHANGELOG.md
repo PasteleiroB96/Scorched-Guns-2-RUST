@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.17
+
+- Ammo HUD in the bottom right corner: ammo icon, rounds in the gun / capacity (red when empty), total in the inventory (infinity in Creative), and a reloading notice.
+- Armed mobs check line of sight every 4 ticks (and right before each shot); unloaded mobs are forgotten.
+- Not built or tested in game yet.
+
 ## 0.15.16
 
 - Gun sounds are played by each client in the world and follow whoever made them; volume 100% up close, 75% at half range, silent at the range (10 blocks for handling, 32 for shots).

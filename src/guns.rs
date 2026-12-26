@@ -7,6 +7,7 @@
 
 mod ammo;
 mod impact;
+pub mod hud;
 pub mod mannequin;
 pub mod mobs;
 mod world;
@@ -775,6 +776,7 @@ pub fn client_tick(host: &mut dyn ClientHost) {
     track_use(host);
     track_held(host);
     start_reload_clip(host);
+    hud::client_tick(host);
     start_recoil(host);
     apply_recoil(host);
     if host.consume_click(MOD_ID, RELOAD_KEY) && held_gun(host).is_some() {
@@ -1358,7 +1360,7 @@ pub fn server_tick(host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
     tick_reloads(host);
     tick_shot_sounds(host);
     tick_pending_particles(host);
-    mobs::tick();
+    mobs::tick(host);
     mannequin::tick(host);
     world::tick(host);
     let mut bullets = std::mem::take(&mut *BULLETS.guard());

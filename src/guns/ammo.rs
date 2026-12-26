@@ -134,6 +134,14 @@ pub(super) fn mark(data: &mut Compound, id: &str) {
     data.insert(LOADED_AMMO.into(), Tag::String(id.into()));
 }
 
+// The first ammo this gun accepts (what the HUD shows when nothing is carried).
+pub(super) fn default_for(gun: &Gun) -> String {
+    accepted(gun)
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| DEFAULT_AMMO.to_string())
+}
+
 // A primeira municao aceita no inventario (a mao esquerda antes).
 fn first_carried(host: &dyn Host, player: PlayerRef, gun: &Gun) -> Option<String> {
     let mut slots = player.inventory_slots(host)?;

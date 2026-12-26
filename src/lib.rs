@@ -135,6 +135,11 @@ impl Hooks for ScGuns {
         poses::apply(event);
     }
 
+    // Ammo HUD in the bottom right corner (guns/hud.rs).
+    fn render_gui_post(&self, host: &dyn ClientHost, event: &mut RenderGuiPostEvent<'_>) {
+        guns::hud::render(host, event);
+    }
+
     // O rastro das balas e as marcas de tiro.
     fn render_level_stage(&self, _: &dyn ClientHost, event: &mut RenderLevelStageEvent<'_>) {
         bullets::render(event);
@@ -199,6 +204,15 @@ impl Hooks for ScGuns {
                 |value: VarInt, _: &mut dyn IPayloadContext| guns::reloading(value.0),
             );
             guns::keep_reload_start(reload_start);
+            let hud_ask = view.play_to_server_typed::<VarInt>(
+                PayloadId("scguns:hud_ask".into()),
+                |_: VarInt, cx: &mut dyn IPayloadContext| guns::hud::asked(cx),
+            );
+            let hud = view.play_to_client_typed::<guns::hud::HudInfo>(
+                PayloadId("scguns:hud".into()),
+                |value: guns::hud::HudInfo, _: &mut dyn IPayloadContext| guns::hud::received(value),
+            );
+            guns::hud::keep(hud_ask, hud);
         }
         // A tecla de recarregar (R), que o jogador troca em Controles.
         registrar.register_key_mapping(
