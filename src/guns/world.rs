@@ -47,7 +47,7 @@ pub(super) fn strike(
         f64::from(pos[2]) + 0.5,
     ];
     // Candles and campfires go out; stalactites fall. Neither keeps a bullet hole.
-    if quirks::put_out(host, level, pos) || quirks::drop_stalactite(host, level, pos, dimension) {
+    if quirks::put_out(host, level, pos) || quirks::drop_stalactite(host, level, pos) {
         return false;
     }
     if in_tag(host, level, pos, IGNITES) {

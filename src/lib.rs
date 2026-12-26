@@ -135,6 +135,29 @@ impl Hooks for ScGuns {
         poses::apply(event);
     }
 
+    // Headshots for every projectile (guns/headshot.rs).
+    fn hears_projectile_impacts(&self, _: &dyn Host, event: &mut HearsProjectileImpactsEvent) {
+        event.hears = true;
+    }
+
+    fn projectile_impact(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut ProjectileImpactEvent<'_>,
+    ) -> Flow {
+        guns::headshot::impact(host, event);
+        Flow::Continue
+    }
+
+    fn living_incoming_damage(
+        &self,
+        _: &mut dyn LevelRandomHost,
+        event: &mut LivingIncomingDamageEvent<'_>,
+    ) -> Flow {
+        guns::headshot::damage(event);
+        Flow::Continue
+    }
+
     // Ammo HUD in the bottom right corner (guns/hud.rs).
     fn render_gui_post(&self, host: &dyn ClientHost, event: &mut RenderGuiPostEvent<'_>) {
         guns::hud::render(host, event);

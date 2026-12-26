@@ -132,13 +132,9 @@ pub(super) fn put_out(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3])
     true
 }
 
-// A hit stalactite comes down: each hanging segment becomes a falling block that hurts.
-pub(super) fn drop_stalactite(
-    host: &mut dyn ServerHost,
-    level: LevelRef,
-    pos: [i32; 3],
-    dimension: &str,
-) -> bool {
+// A hit stalactite comes down the way the game itself does it: when the block holding it goes away. The mod removes
+// that block and puts it back at once; the fall (and its damage) is vanilla's.
+pub(super) fn drop_stalactite(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> bool {
     let hanging = |host: &dyn Host, at: [i32; 3]| {
         tagged(host, level, at, STALACTITES)
             && level.block_property(host, at, "vertical_direction").as_deref() == Some("down")
@@ -146,37 +142,18 @@ pub(super) fn drop_stalactite(
     if !hanging(host, pos) {
         return false;
     }
-    let mut top = pos;
-    while top[1] - pos[1] < 16 && hanging(host, [top[0], top[1] + 1, top[2]]) {
-        top[1] += 1;
+    let mut support = [pos[0], pos[1] + 1, pos[2]];
+    while support[1] - pos[1] < 16 && hanging(host, support) {
+        support[1] += 1;
     }
-    let mut segment = top;
-    while top[1] - segment[1] < 32 && hanging(host, segment) {
-        let thickness = level
-            .block_property(host, segment, "thickness")
-            .unwrap_or_else(|| "tip".to_string());
-        let mut properties = Compound::new();
-        properties.insert("thickness".into(), Tag::String(thickness.as_str().into()));
-        properties.insert("vertical_direction".into(), Tag::String("down".into()));
-        let mut state = Compound::new();
-        state.insert(
-            "Name".into(),
-            Tag::String("minecraft:pointed_dripstone".into()),
-        );
-        state.insert("Properties".into(), Tag::Compound(properties));
-        let mut data = Compound::new();
-        data.insert("BlockState".into(), Tag::Compound(state));
-        data.insert("HurtEntities".into(), Tag::Byte(1));
-        data.insert("FallHurtAmount".into(), Tag::Float(2.0_f32.to_bits()));
-        data.insert("FallHurtMax".into(), Tag::Int(40));
-        let at = [
-            f64::from(segment[0]) + 0.5,
-            f64::from(segment[1]),
-            f64::from(segment[2]) + 0.5,
-        ];
-        let _ = level.destroy_block(host, segment, false, None, false);
-        let _ = host.summon("minecraft:falling_block", dimension, at, data);
-        segment[1] -= 1;
+    // A chest or another block with contents is never touched.
+    if host.block_entity(level, support).is_some() {
+        return false;
     }
+    let Some(state) = level.block_state(host, support) else {
+        return false;
+    };
+    let _ = level.destroy_block(host, support, false, None, false);
+    let _ = level.set_block(host, support, state, BlockUpdateFlags::CLIENTS);
     true
 }

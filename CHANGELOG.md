@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.19
+
+- Headshots: any projectile through a creature's head deals 1.5x damage, with critical sparks and sound. Head boxes of 37 vanilla creatures from the original mod; others are measured from their eyes. Tag `scguns:no_head` excludes entity types.
+- Fixed harmless shots being shown while the gun was on cooldown.
+- Stalactites now fall the vanilla way.
+- Not built or tested in game yet.
+
 ## 0.15.18
 
 - Draw time of 8 ticks for rifles and shotguns after switching to them; pistols fire at once.

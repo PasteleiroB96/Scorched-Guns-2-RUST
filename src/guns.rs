@@ -7,6 +7,7 @@
 
 mod ammo;
 mod impact;
+pub mod headshot;
 pub mod hud;
 pub mod mannequin;
 mod quirks;
@@ -484,6 +485,10 @@ fn predict(host: &mut dyn ClientHost, aiming: bool) {
     let Some(player) = host.local_player() else {
         return;
     };
+    // The game's own cooldown of the held item: nothing is shown while it runs.
+    if host.local_held_cooldown_percent(Hand::Main).is_some_and(|left| left > 0.0) {
+        return;
+    }
     // Wet gun or still being drawn: no prediction.
     if player.entity().is_under_water(host) == Some(true) || !hud::drawn() {
         return;
@@ -1500,6 +1505,8 @@ struct Batch {
     doors: BTreeSet<[i32; 3]>,
     // A ultima busca de entidades: a caixa e o que havia nela.
     near: Option<([f64; 3], [f64; 3], Vec<Near>)>,
+    // Head boxes already measured, by entity uuid.
+    heads: BTreeMap<u128, Option<[[f64; 3]; 2]>>,
     // Os trechos de voo, por dimensao, enviados juntos no fim.
     tracers: Vec<(String, Tracer)>,
 }
@@ -1619,21 +1626,43 @@ fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet, batch: &mut Batch) -> boo
     }
     let low = std::array::from_fn(|axis| from[axis].min(to[axis]) - 1.0);
     let high = std::array::from_fn(|axis| from[axis].max(to[axis]) + 1.0);
-    let mut target: Option<(f64, EntityRef)> = None;
-    for &(entity, corners, uuid) in batch.living(host, level, low, high) {
+    let mut target: Option<(f64, EntityRef, bool)> = None;
+    // A little past this tick's end, for a head just beyond it.
+    let reach: [f64; 3] = std::array::from_fn(|axis| to[axis] + bullet.velocity[axis] * 0.15);
+    let nearby = batch.living(host, level, low, high).to_vec();
+    for (entity, corners, uuid) in nearby {
         // O atirador so e ignorado na saida do cano.
         if (bullet.age == 1 && uuid == Some(bullet.owner))
             || (uuid.is_some() && uuid == bullet.passed)
         {
             continue;
         }
-        if let Some(t) = bullets::hit_box(from, to, corners) {
-            if target.is_none_or(|(best, _)| t < best) {
-                target = Some((t, entity));
+        let body = bullets::hit_box(from, to, corners);
+        // Heads of long bodies stick out of the body box.
+        let wide = [
+            corners[0].map(|value| value - 1.2),
+            corners[1].map(|value| value + 1.2),
+        ];
+        if bullets::hit_box(from, to, wide).is_none() {
+            continue;
+        }
+        let head = match uuid {
+            Some(uuid) => *batch
+                .heads
+                .entry(uuid)
+                .or_insert_with(|| headshot::head_box(host, entity)),
+            None => headshot::head_box(host, entity),
+        };
+        let on_head = head.and_then(|head| headshot::crosses(from, reach, head));
+        // A head outside the body box is a hit on its own, but only within this tick's stretch.
+        let head_only = head.and_then(|head| headshot::crosses(from, to, head));
+        if let Some(t) = body.or(head_only) {
+            if target.is_none_or(|(best, _, _)| t < best) {
+                target = Some((t, entity, on_head.is_some()));
             }
         }
     }
-    if let Some((t, _)) = target {
+    if let Some((t, _, _)) = target {
         to = std::array::from_fn(|axis| from[axis] + (to[axis] - from[axis]) * t);
         wall = false;
     }
@@ -1656,7 +1685,7 @@ fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet, batch: &mut Batch) -> boo
             hit_block: wall,
         },
     ));
-    if let Some((_, victim)) = target {
+    if let Some((_, victim, critical)) = target {
         if shield_stops(host, victim, bullet) {
             send_burst(host, level, "minecraft:crit", to, 0.05, 0.1, 4, 0.0);
             return false;
@@ -1669,7 +1698,12 @@ fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet, batch: &mut Batch) -> boo
             .ammo
             .as_deref()
             .map_or(1.0, |ammo| ammo::multiplier(host, ammo, victim));
-        let damage = bullet.damage * (falloff(&bullet.gun, distance(bullet.origin, to)) * extra) as f32;
+        let head = if critical { headshot::MULTIPLIER } else { 1.0 };
+        let damage =
+            bullet.damage * head * (falloff(&bullet.gun, distance(bullet.origin, to)) * extra) as f32;
+        if critical {
+            headshot::effects(host, level, to);
+        }
         // Zera a espera de dano para cada pelota contar. O atirador como causador direto faz o empurrao (e o
         // escudo) valerem a partir dele.
         let _ = victim.set_damage_cooldown_time(host, 0);
