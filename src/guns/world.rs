@@ -46,6 +46,10 @@ pub(super) fn strike(
         f64::from(pos[1]),
         f64::from(pos[2]) + 0.5,
     ];
+    // Candles and campfires go out; stalactites fall. Neither keeps a bullet hole.
+    if quirks::put_out(host, level, pos) || quirks::drop_stalactite(host, level, pos, dimension) {
+        return false;
+    }
     if in_tag(host, level, pos, IGNITES) {
         let _ = level.destroy_block(host, pos, false, None, false);
         let _ = host.summon("minecraft:tnt", dimension, center, Compound::new());

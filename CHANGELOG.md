@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.15.18
+
+- Draw time of 8 ticks for rifles and shotguns after switching to them; pistols fire at once.
+- Rifle: the bullet goes through one target (half damage after it); crouching still cuts the recoil.
+- Heavy guns: push back targets within 3 blocks; firing downwards in the air gives a small jump.
+- Wet powder: no shots under water, 15% misfire in the rain (players).
+- Bullets put out candles and campfires and bring down stalactites.
+- New gun fields `draw`, `pierce`, `steady`.
+- Not built or tested in game yet.
+
 ## 0.15.17
 
 - Ammo HUD in the bottom right corner: ammo icon, rounds in the gun / capacity (red when empty), total in the inventory (infinity in Creative), and a reloading notice.

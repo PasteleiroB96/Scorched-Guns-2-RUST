@@ -383,6 +383,8 @@ pub(super) fn fire(
             age: 0,
             clock: None,
             stalled: 0,
+            pierce: gun.pierce,
+            passed: None,
             wet: false,
             ammo: round.clone(),
             shot,

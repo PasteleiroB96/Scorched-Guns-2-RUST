@@ -23,6 +23,9 @@ pub struct HudInfo {
     pub total: i32,
     pub reloading: bool,
     pub infinite: bool,
+    // Recoil factor when crouching still, and the draw time of the gun.
+    pub steady: f64,
+    pub draw: i32,
     // Item id of the ammo.
     pub ammo: String,
 }
@@ -34,6 +37,8 @@ impl PayloadCodec for HudInfo {
         writer.bool(self.reloading);
         writer.bool(self.infinite);
         writer.string(&self.ammo);
+        writer.finite_f64(self.steady);
+        writer.var_int(self.draw);
     }
 
     fn decode(reader: &mut PayloadReader<'_>) -> Result<Self, PayloadDecodeError> {
@@ -43,6 +48,8 @@ impl PayloadCodec for HudInfo {
             reloading: reader.bool()?,
             infinite: reader.bool()?,
             ammo: reader.string()?,
+            steady: reader.finite_f64()?,
+            draw: reader.var_int()?,
         })
     }
 
@@ -57,6 +64,17 @@ static ANSWER: Mutex<Option<ToClient<HudInfo>>> = Mutex::new(None);
 static INFO: Mutex<Option<HudInfo>> = Mutex::new(None);
 static LOADED: Mutex<Option<i32>> = Mutex::new(None);
 static CLOCK: AtomicU32 = AtomicU32::new(0);
+// Selected slot and how many ticks it has been selected.
+static SLOT: Mutex<(usize, i32)> = Mutex::new((usize::MAX, 0));
+
+pub(super) fn steady() -> f32 {
+    INFO.guard().as_ref().map_or(1.0, |info| info.steady as f32)
+}
+
+pub(super) fn drawn() -> bool {
+    let held = SLOT.guard().1;
+    INFO.guard().as_ref().is_none_or(|info| held >= info.draw)
+}
 
 pub fn keep(ask: ToServer<VarInt>, answer: ToClient<HudInfo>) {
     *ASK.guard() = Some(ask);
@@ -67,6 +85,7 @@ pub fn keep(ask: ToServer<VarInt>, answer: ToClient<HudInfo>) {
 pub fn asked(cx: &mut dyn IPayloadContext) -> Result<(), String> {
     let player = cx.player().map_err(|_| "no player".to_string())?;
     let host = cx.server_host().map_err(|_| "no server".to_string())?;
+    quirks::held_slot(host, player);
     let Some(info) = gather(host, player) else {
         return Ok(());
     };
@@ -95,6 +114,8 @@ fn gather(host: &mut dyn ServerHost, player: PlayerRef) -> Option<HudInfo> {
         reloading,
         infinite: player.has_infinite_materials(host) == Some(true),
         ammo,
+        steady: gun.steady,
+        draw: gun.draw,
     })
 }
 
@@ -104,6 +125,16 @@ pub fn received(info: HudInfo) -> Result<(), String> {
 }
 
 pub(super) fn client_tick(host: &mut dyn ClientHost) {
+    let slot = host
+        .local_player()
+        .and_then(|player| player.selected_slot(host))
+        .map_or(usize::MAX, |slot| slot as usize);
+    let switched = {
+        let mut held = SLOT.guard();
+        let switched = held.0 != slot;
+        *held = (slot, if switched { 0 } else { held.1.saturating_add(1) });
+        switched
+    };
     let held = host
         .local_player()
         .and_then(|player| host.living(player.entity()))
@@ -115,9 +146,10 @@ pub(super) fn client_tick(host: &mut dyn ClientHost) {
     *LOADED.guard() = rounds;
     if rounds.is_none() {
         *INFO.guard() = None;
-        return;
     }
-    if CLOCK.fetch_add(1, AtomicOrdering::Relaxed) % ASK_EVERY == 0 {
+    // A slot change is told to the server at once, even to an empty hand: the draw time starts there.
+    let due = CLOCK.fetch_add(1, AtomicOrdering::Relaxed) % ASK_EVERY == 0;
+    if switched || (rounds.is_some() && due) {
         if let Some(token) = ASK.guard().as_ref() {
             let _ = token.send(host, &VarInt(0));
         }

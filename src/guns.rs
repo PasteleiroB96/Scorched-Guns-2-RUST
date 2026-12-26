@@ -9,6 +9,7 @@ mod ammo;
 mod impact;
 pub mod hud;
 pub mod mannequin;
+mod quirks;
 pub mod mobs;
 mod world;
 
@@ -55,6 +56,10 @@ struct Gun {
     gravity: f64,
     // Arma pesada: quebra tambem os blocos da tag scguns:bullet_heavy_only.
     heavy: bool,
+    // Ticks in hand before the first shot, targets a bullet goes through, and recoil factor when crouching still.
+    draw: i32,
+    pierce: u8,
+    steady: f64,
     // Contra um escudo: a durabilidade que um tiro gasta e a chance (0 a 1) de po-lo em recarga, como o machado.
     shield_wear: i32,
     shield_disable: f64,
@@ -100,6 +105,9 @@ fn read_gun(id: &str, json: &Value) -> Gun {
         life: number("life", 40.0).max(1.0) as u32,
         gravity: number("gravity", 0.0).clamp(0.0, 1.0),
         heavy: json["heavy"].as_bool().unwrap_or(false),
+        draw: json["draw"].as_i64().unwrap_or(0).clamp(0, 200) as i32,
+        pierce: json["pierce"].as_u64().unwrap_or(0).min(8) as u8,
+        steady: json["steady"].as_f64().unwrap_or(1.0).clamp(0.0, 1.0),
         shield_wear: json["shield"]["wear"].as_i64().unwrap_or(5).clamp(0, 1000) as i32,
         shield_disable: json["shield"]["disable_chance"].as_f64().unwrap_or(0.0).clamp(0.0, 1.0),
         falloff_start: start,
@@ -189,6 +197,9 @@ struct Bullet {
     clock: Option<i64>,
     // Ticks seguidos com o relogio parado.
     stalled: u8,
+    // Targets it can still go through, and the one it just went through.
+    pierce: u8,
+    passed: Option<u128>,
     // Ja entrou na agua.
     wet: bool,
     ammo: Option<Arc<ammo::Ammo>>,
@@ -473,6 +484,10 @@ fn predict(host: &mut dyn ClientHost, aiming: bool) {
     let Some(player) = host.local_player() else {
         return;
     };
+    // Wet gun or still being drawn: no prediction.
+    if player.entity().is_under_water(host) == Some(true) || !hud::drawn() {
+        return;
+    }
     let Some(held) = host
         .living(player.entity())
         .and_then(|living| living.hand_item(host, Hand::Main))
@@ -532,7 +547,18 @@ fn start_recoil(host: &dyn ClientHost) {
         return;
     };
     let (up, side) = animation::camera_kick(&gun);
-    let scale = if aiming { AIM_RECOIL } else { 1.0 };
+    let mut scale = if aiming { AIM_RECOIL } else { 1.0 };
+    // Crouching and standing still steadies a rifle.
+    let still = host.local_player().is_some_and(|player| {
+        let entity = player.entity();
+        entity.is_shift_key_down(host) == Some(true)
+            && entity
+                .velocity(host)
+                .is_some_and(|velocity| velocity[0].hypot(velocity[2]) < 0.02)
+    });
+    if still {
+        scale *= hud::steady();
+    }
     let drift = (random() as f32 * 2.0 - 1.0) * side * scale;
     let mut recoil = RECOIL.guard();
     recoil.rise += up * scale;
@@ -1027,6 +1053,19 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> bool {
         return false;
     }
 
+    // Draw time (pistols have none).
+    if !quirks::draw_ready(host, player, gun.draw) {
+        return false;
+    }
+    if quirks::wet_powder(host, entity, eye) {
+        sound(host, player, "minecraft:block.fire.extinguish", 0.5, 1.8);
+        let _ = player.set_item_cooldown(host, &gun.id, gun.rate.max(10));
+        return false;
+    }
+    if gun.heavy {
+        quirks::jump_boost(host, entity, look);
+    }
+
     // As balas saem dos olhos (assim uma parede colada no jogador as segura), na direcao do olhar, espalhada se a
     // arma tiver dispersao. O dano do tiro e dividido por igual entre elas. `pos`, a frente, e de onde saem as
     // particulas.
@@ -1065,6 +1104,8 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> bool {
             age: 0,
             clock: None,
             stalled: 0,
+            pierce: gun.pierce,
+            passed: None,
             wet: false,
             ammo: round.clone(),
             shot,
@@ -1581,7 +1622,9 @@ fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet, batch: &mut Batch) -> boo
     let mut target: Option<(f64, EntityRef)> = None;
     for &(entity, corners, uuid) in batch.living(host, level, low, high) {
         // O atirador so e ignorado na saida do cano.
-        if bullet.age == 1 && uuid == Some(bullet.owner) {
+        if (bullet.age == 1 && uuid == Some(bullet.owner))
+            || (uuid.is_some() && uuid == bullet.passed)
+        {
             continue;
         }
         if let Some(t) = bullets::hit_box(from, to, corners) {
@@ -1635,10 +1678,22 @@ fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet, batch: &mut Batch) -> boo
         if victim.hurt(host, DAMAGE_TYPES[pick], damage, owner, owner) != Some(true) {
             let _ = victim.hurt(host, "minecraft:arrow", damage, owner, owner);
         }
+        if bullet.gun.heavy {
+            let away = distance(bullet.origin, to);
+            quirks::point_blank(host, victim, bullet.shot, away, bullet.velocity);
+        }
         if let (Some(ammo), Some(living)) = (bullet.ammo.as_deref(), host.living(victim)) {
             ammo::affect(host, ammo, victim, living, bullet.shot);
         }
         send_burst(host, level, "minecraft:crit", to, 0.05, 0.1, 4, 0.0);
+        // A rifle bullet goes through the first target and keeps half of its damage.
+        if bullet.pierce > 0 {
+            bullet.pierce -= 1;
+            bullet.damage *= 0.5;
+            bullet.passed = victim.uuid(host);
+            bullet.at = to;
+            return true;
+        }
         return false;
     }
     if stopped {
@@ -1729,6 +1784,9 @@ fn break_if_fragile(
     };
     // So quebra com certeza de que o bloco nao esta na lista de excecoes (se a tag nao estiver disponivel, nao quebra).
     if host.block_in_tag(key, BREAKABLE_EXCEPTIONS) != Some(false) {
+        return false;
+    }
+    if quirks::is_lit_flame(host, level, pos) {
         return false;
     }
     if !heavy && host.block_in_tag(key, HEAVY_ONLY) != Some(false) {
