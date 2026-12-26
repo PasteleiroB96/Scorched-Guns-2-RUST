@@ -177,6 +177,7 @@ const DAMAGE_TYPES: [&str; 5] = [
     "scguns:bullet_annihilated",
     "scguns:bullet_decimated",
 ];
+const ALWAYS_BREAKS: &str = "scguns:bullet_always_breaks";
 const HEAVY_ONLY: &str = "scguns:bullet_heavy_only";
 // A distancia entre os pontos conferidos no caminho da bala, em blocos.
 const SWEEP_STEP: f64 = 0.5;
@@ -1803,7 +1804,11 @@ fn break_if_fragile(
     let Some(state) = level.block_state(host, pos) else {
         return false;
     };
-    {
+    // Blocks in this tag break whatever their hardness (pointed dripstone: what hangs below falls, as in vanilla).
+    let always = level
+        .block(host, pos)
+        .is_some_and(|key| host.block_in_tag(key, ALWAYS_BREAKS) == Some(true));
+    if !always {
         let facts = host.block_states();
         if facts.replaceable(state) != Some(false) {
             return false;

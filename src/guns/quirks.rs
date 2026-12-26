@@ -3,14 +3,13 @@
 // Linked to:
 // - guns.rs: `shoot` calls `draw_ready`, `wet_powder` and `jump_boost`; `fly` calls `point_blank` and reads `pierce`.
 // - hud.rs: the client's HUD request also tells the server which slot is selected (`held_slot`), used by the draw time.
-// - world.rs: `strike` calls `put_out` and `drop_stalactite`.
+// - world.rs: `strike` calls `put_out`.
 // - gun_types.rs: the presets set `draw`, `pierce` and `steady`.
-// - data/scguns/tags/block/: `bullet_puts_out`, `bullet_drops_stalactite`.
+// - data/scguns/tags/block/: `bullet_puts_out`.
 
 use super::*;
 
 const PUTS_OUT: &str = "scguns:bullet_puts_out";
-const STALACTITES: &str = "scguns:bullet_drops_stalactite";
 // Chance of a misfire when shooting in the rain.
 const RAIN_MISFIRE: f64 = 0.15;
 // Heavy guns push targets this close.
@@ -129,31 +128,5 @@ pub(super) fn put_out(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3])
         0.5,
         1.4,
     );
-    true
-}
-
-// A hit stalactite comes down the way the game itself does it: when the block holding it goes away. The mod removes
-// that block and puts it back at once; the fall (and its damage) is vanilla's.
-pub(super) fn drop_stalactite(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> bool {
-    let hanging = |host: &dyn Host, at: [i32; 3]| {
-        tagged(host, level, at, STALACTITES)
-            && level.block_property(host, at, "vertical_direction").as_deref() == Some("down")
-    };
-    if !hanging(host, pos) {
-        return false;
-    }
-    let mut support = [pos[0], pos[1] + 1, pos[2]];
-    while support[1] - pos[1] < 16 && hanging(host, support) {
-        support[1] += 1;
-    }
-    // A chest or another block with contents is never touched.
-    if host.block_entity(level, support).is_some() {
-        return false;
-    }
-    let Some(state) = level.block_state(host, support) else {
-        return false;
-    };
-    let _ = level.destroy_block(host, support, false, None, false);
-    let _ = level.set_block(host, support, state, BlockUpdateFlags::CLIENTS);
     true
 }
