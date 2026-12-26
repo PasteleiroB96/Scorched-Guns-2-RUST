@@ -1,11 +1,16 @@
 # Changelog
 
+## 1.0.0
+
+- First full release of the Antique tier: five guns, real bullets with headshots, ammo files, armed mobs, ammo HUD.
+- All the languages of the original mod; the blueprint screen follows the game language.
+- English README and file summaries.
+
 ## 0.15.19
 
 - Headshots: any projectile through a creature's head deals 1.5x damage, with critical sparks and sound. Head boxes of 37 vanilla creatures from the original mod; others are measured from their eyes. Tag `scguns:no_head` excludes entity types.
 - Fixed harmless shots being shown while the gun was on cooldown.
-- Stalactites now fall the vanilla way.
-- Not built or tested in game yet.
+- Pointed dripstone is now simply broken by bullets (new tag `scguns:bullet_always_breaks`); what hangs below falls as in vanilla.
 
 ## 0.15.18
 
@@ -15,26 +20,22 @@
 - Wet powder: no shots under water, 15% misfire in the rain (players).
 - Bullets put out candles and campfires and bring down stalactites.
 - New gun fields `draw`, `pierce`, `steady`.
-- Not built or tested in game yet.
 
 ## 0.15.17
 
 - Ammo HUD in the bottom right corner: ammo icon, rounds in the gun / capacity (red when empty), total in the inventory (infinity in Creative), and a reloading notice.
 - Armed mobs check line of sight every 4 ticks (and right before each shot); unloaded mobs are forgotten.
-- Not built or tested in game yet.
 
 ## 0.15.16
 
 - Gun sounds are played by each client in the world and follow whoever made them; volume 100% up close, 75% at half range, silent at the range (10 blocks for handling, 32 for shots).
 - Cheaper: gun items are recognised from a cache, mobs share the search for players, the smoke ring is one message, bullet holes are built once and hidden beyond 48 blocks.
 - The delay meter is now a mod setting, off by default.
-- Not built or tested in game yet.
 
 ## 0.15.15
 
 - Multi-pellet shots are much cheaper: nearby entities and blocks are looked up once per volley, impact sound, chips and smoke once per block, and all tracers go in one message. Damage unchanged. A forced door gets one push per shot.
 - The temporary delay meter also shows the server's time for the shot.
-- Not built or tested in game yet.
 
 ## 0.15.14
 
@@ -44,36 +45,30 @@
 - Grass blocks, podzol, mycelium and other soil no longer break.
 - Forced doors work from both sides, open or closed.
 - Third person: triggers lined up with the hand cannon.
-- Not built or tested in game yet.
 
 ## 0.15.13
 
 - One file per ammo (`data/<ns>/ammo/`): which gun types it fits, damage multiplier, bonus against mobs or tags, effects, fire and freeze. Off hand first, no mixing in the magazine. Mobs and the mannequin use the ammo held in their off hand.
-- Not built or tested in game yet.
 
 ## 0.15.12
 
 - One file per gun: `type` (`pistol`, `rifle`, `shotgun`) fills in everything the file does not say; new shortcuts `shoot_particles` and `smoke`. The five guns are converted and read the same values as before.
-- Not built or tested in game yet.
 
 ## 0.15.11
 
 - Bullet impacts: sound by material and block chips; bells ring, targets give redstone for a second, TNT ignites; water splashes and slows bullets.
 - Player shots make noise: sculk sensors hear them, animals flee and hostile mobs may target the shooter (20 blocks, 25%).
 - Five death messages (damage types `scguns:bullet_*`, in `#minecraft:is_projectile`). Advancements left out: the game crashed on world join with the first set of data files.
-- Not built or tested in game yet.
 
 ## 0.15.10
 
 - Breaking a beehive or bee nest with a bullet releases its bees, angry at the shooter; a full composter drops its bone meal.
 - Heavy guns force closed iron doors: shot from the pushing side they swing open, shot against the frame they break (new tag `scguns:bullet_forced_doors`).
-- Not built or tested in game yet.
 
 ## 0.15.9
 
 - Bullet holes are now an irregular pixelated mark, different per hit point.
 - Bullets no longer break targets, slime, honey, carpets, dried kelp, magma, mushroom blocks or suspicious gravel. Beds and composters only break with the heavy guns (new tag `scguns:bullet_heavy_only`, gun field `heavy`).
-- Not built or tested in game yet.
 
 ## 0.15.8
 
@@ -82,7 +77,6 @@
 ## 0.15.7
 
 - Test dummy: a `minecraft:mannequin` holding a gun fires once at the nearest player when right-clicked with an empty hand; sneaking toggles continuous fire. It picks up dropped guns, drops them on death, keeps each gun’s magazine and reload (infinite reserve) and aims perfectly, leading the target.
-- Not built or tested in game yet.
 
 ## 0.15.6
 
@@ -92,13 +86,11 @@
 
 - A pillager holding a gun now holds a real crossbow that looks like the gun (`item_model`), so the game itself raises its arms; its crossbow goal is removed, and it drops the original gun on death.
 - Fixed the fast up and down head movement of armed mobs: they now look at the target's eyes, as the game's own look goals do.
-- Not built or tested in game yet.
 
 ## 0.15.4
 
 - Skeletons, zombies and pillagers (including modded ones, by entity type tag or name) pick up dropped guns when their main hand is empty, and drop them back on death. Infinite ammo. Skeletons: 64 blocks, perfect aim with lead, strong recoil. Zombies: 16 blocks, poor aim, no recoil. Pillagers: 40 blocks, good aim, no penalty.
 - Bullets keep flying after their shooter dies or leaves.
-- Not built or tested in game yet.
 
 ## 0.15.3
 
@@ -107,21 +99,18 @@
 ## 0.15.2
 
 - Shields against bullets, decided by the mod from the bullet's direction: pistol costs 5 durability; musket 10 with a 25% chance to disable the shield for 5 s; hand cannon, blunderbuss and doublet 10 and always disable it. Paid once per shot, not per pellet (new `shield` block of a gun).
-- Not built or tested in game yet.
 
 ## 0.15.1
 
 - Bullets respect `/tick freeze` and `/tick step`: after the first segment they wait, shown as a short streak.
 - A bullet can hit its own shooter after leaving the muzzle (first tick ignored).
 - Build fix in `bullets.rs` (`WorldQuad::new`).
-- Not built or tested in game yet.
 
 ## 0.15.0
 
 - Real bullets replace the arrows. The server flies each one itself (no entity): block and creature hits, damage falloff, fragile blocks breaking, no gravity by default (new optional `gravity` field of a gun).
 - Every client draws a tracer and a small dark bullet hole (10 s), and hears a flyby sound for bullets passing close.
 - Bullets no longer trigger projectile hooks of other mods, and only hit living entities (not boats, crystals or item frames).
-- Not built or tested in game yet.
 
 ## 0.14.1
 
@@ -131,13 +120,11 @@
 
 - First person arms, on the musket only for now: the player's arm and sleeve (own skin, wide or slim) are drawn at the `left_arm` and `right_arm` bones with the original scale and offset (new `arms` block of the bone model), and follow the clips. An `idle` clip gives their rest pose.
 - The smoke ring is now centered on the muzzle, in front of the shooter, instead of around the eyes.
-- Not built or tested in game yet.
 
 ## 0.13.3
 
 - First person muzzle flash is now drawn with the gun (new `flash` block in each bone model), at full brightness, with a random roll and mirroring, using the original `muzzle_flash_1` texture. It follows the camera instead of staying in the world. The shooter's own flash particle is hidden once the drawn one works; other players and F5 still see the particle.
 - Gun smoke uses the vanilla campfire smoke textures (`big_smoke_0` to `11`) and, as in the original, opens as a ring around the shooter's eyes (new `ring` field of a burst): 15 puffs for the pistol and hand cannon, 25 for the others.
-- Not built or tested in game yet.
 
 ## 0.13.2
 
