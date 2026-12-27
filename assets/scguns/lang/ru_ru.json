@@ -38,5 +38,14 @@
   "death.attack.scguns.bullet.executed.player": "%1$s был казнён %2$s",
   "death.attack.scguns.bullet.annihilated.player": "%1$s был аннигилирован %2$s",
   "death.attack.scguns.bullet.decimated.player": "%1$s был уничтожен %2$s",
-  "container.scguns.gun_bench": "Оружейный верстак"
+  "container.scguns.gun_bench": "Оружейный верстак",
+  "info.scguns.damage": "Урон",
+  "info.scguns.fire_mode": "Режим стрельбы: ",
+  "info.scguns.ammo": "Патроны",
+  "info.scguns.ammo_type": "Тип патронов: %s",
+  "info.scguns.weapon_type": "Тип",
+  "fire_mode.scguns:semi_automatic": "Полу-автоматический",
+  "desc.scguns.pistol": "Пистолет",
+  "desc.scguns.rifle": "Винтовка",
+  "desc.scguns.shotgun": "Дробовик"
 }

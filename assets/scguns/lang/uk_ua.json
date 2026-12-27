@@ -38,5 +38,14 @@
   "death.attack.scguns.bullet.executed.player": "%1$s був знищений гравцем %2$s",
   "death.attack.scguns.bullet.annihilated.player": "%1$s був аннігільований гравцем %2$s",
   "death.attack.scguns.bullet.decimated.player": "%1$s був принижений гравцем %2$s",
-  "container.scguns.gun_bench": "Стіл Зброяра"
+  "container.scguns.gun_bench": "Стіл Зброяра",
+  "info.scguns.damage": "Урон",
+  "info.scguns.fire_mode": "Режим Стрільби: ",
+  "info.scguns.ammo": "Патрон",
+  "info.scguns.ammo_type": "Тип Патронів: %s",
+  "info.scguns.weapon_type": "Type",
+  "fire_mode.scguns:semi_automatic": "Напів-Автоматичний",
+  "desc.scguns.pistol": "Pistol",
+  "desc.scguns.rifle": "Rifle",
+  "desc.scguns.shotgun": "Shotgun"
 }

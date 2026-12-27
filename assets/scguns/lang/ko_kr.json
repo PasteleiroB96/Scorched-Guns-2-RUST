@@ -38,5 +38,14 @@
   "death.attack.scguns.bullet.executed.player": "%1$s는 %2$s에게 처형됨",
   "death.attack.scguns.bullet.annihilated.player": "%1$s는 %2$s에게 섬멸됨",
   "death.attack.scguns.bullet.decimated.player": "%1$s는 %2$s에게 죽음",
-  "container.scguns.gun_bench": "총기 작업대"
+  "container.scguns.gun_bench": "총기 작업대",
+  "info.scguns.damage": "피해량",
+  "info.scguns.fire_mode": "사격 모드: ",
+  "info.scguns.ammo": "탄약",
+  "info.scguns.ammo_type": "탄약 종류: %s",
+  "info.scguns.weapon_type": "Type",
+  "fire_mode.scguns:semi_automatic": "반자동",
+  "desc.scguns.pistol": "Pistol",
+  "desc.scguns.rifle": "Rifle",
+  "desc.scguns.shotgun": "Shotgun"
 }

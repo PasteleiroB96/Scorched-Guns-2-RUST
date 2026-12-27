@@ -40,5 +40,14 @@
   "scguns.desc.blunderbuss": "An early long barrel Shotgun, The preferred weapon of frontier trading post guards.",
   "scguns.desc.doublet": "When one barrel wasn't enough. Twin barrels meant the difference between dinner and becoming it.",
   "scguns.blueprint.set_recipe": "Set recipe",
-  "scguns.blueprint.recipe_set": "Recipe set"
+  "scguns.blueprint.recipe_set": "Recipe set",
+  "info.scguns.damage": "Damage",
+  "info.scguns.fire_mode": "Fire Mode: ",
+  "info.scguns.ammo": "Ammo",
+  "info.scguns.ammo_type": "Ammo Type: %s",
+  "info.scguns.weapon_type": "Type",
+  "fire_mode.scguns:semi_automatic": "Semi-Automatic",
+  "desc.scguns.pistol": "Pistol",
+  "desc.scguns.rifle": "Rifle",
+  "desc.scguns.shotgun": "Shotgun"
 }

@@ -37,5 +37,14 @@
   "death.attack.scguns.bullet.executed.player": "%1$s fue ejecutado por %2$s",
   "death.attack.scguns.bullet.annihilated.player": "%1$s fue aniquilado por %2$s",
   "death.attack.scguns.bullet.decimated.player": "%1$s fue diezmado por %2$s",
-  "container.scguns.gun_bench": "Mesa de armas"
+  "container.scguns.gun_bench": "Mesa de armas",
+  "info.scguns.damage": "Daño",
+  "info.scguns.fire_mode": "Disparo: ",
+  "info.scguns.ammo": "Cargador",
+  "info.scguns.ammo_type": "Munición: %s",
+  "info.scguns.weapon_type": "Tipo",
+  "fire_mode.scguns:semi_automatic": "Semi-automático",
+  "desc.scguns.pistol": "Pistola",
+  "desc.scguns.rifle": "Rifle",
+  "desc.scguns.shotgun": "Escopeta"
 }

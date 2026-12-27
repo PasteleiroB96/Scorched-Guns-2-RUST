@@ -38,5 +38,14 @@
   "death.attack.scguns.bullet.executed.player": "%1$s đã bị xử án bởi %2$s",
   "death.attack.scguns.bullet.annihilated.player": "%1$s đã bị tiêu diệt bởi %2$s",
   "death.attack.scguns.bullet.decimated.player": "%1$s đã bị tàn sát bởi %2$s",
-  "container.scguns.gun_bench": "Bàn Súng"
+  "container.scguns.gun_bench": "Bàn Súng",
+  "info.scguns.damage": "Sát Thương",
+  "info.scguns.fire_mode": "Chế Độ Bắn: ",
+  "info.scguns.ammo": "Đạn",
+  "info.scguns.ammo_type": "Loại Đạn: %s",
+  "info.scguns.weapon_type": "Type",
+  "fire_mode.scguns:semi_automatic": "Bán Tự Động",
+  "desc.scguns.pistol": "Pistol",
+  "desc.scguns.rifle": "Rifle",
+  "desc.scguns.shotgun": "Shotgun"
 }

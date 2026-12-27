@@ -40,5 +40,14 @@
   "scguns.desc.blunderbuss": "Uma das primeiras escopetas de cano longo, a arma preferida dos guardas de postos comerciais da fronteira.",
   "scguns.desc.doublet": "Quando um cano não bastava. Dois canos eram a diferença entre jantar e virar o jantar.",
   "scguns.blueprint.set_recipe": "Definir receita",
-  "scguns.blueprint.recipe_set": "Receita definida"
+  "scguns.blueprint.recipe_set": "Receita definida",
+  "info.scguns.damage": "Damage",
+  "info.scguns.fire_mode": "Fire Mode: ",
+  "info.scguns.ammo": "Ammo",
+  "info.scguns.ammo_type": "Ammo Type: %s",
+  "info.scguns.weapon_type": "Type",
+  "fire_mode.scguns:semi_automatic": "Semi-Automatic",
+  "desc.scguns.pistol": "Pistol",
+  "desc.scguns.rifle": "Rifle",
+  "desc.scguns.shotgun": "Shotgun"
 }
