@@ -100,8 +100,6 @@ Every file in `src/` starts with a summary of what it does and what it is linked
 | First person drawing | `src/animation.rs` |
 | HUD, sounds that follow, smoke | `src/guns/hud.rs`, `src/effects.rs` |
 
-Inline comments inside the files are still in Portuguese.
-
 ## Install
 
 In the Horizon launcher open **Mods**, choose **Add from GitHub**, enter this repository and click **Build**. The game version the mod is pinned to is in `horizon-mod.toml`. If the SDK download fails with error 404, set `HORIZON_SDK_BASE=https://horizon-mirror.nikitagrimm.de`.

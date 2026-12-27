@@ -2,10 +2,12 @@
 
 ## 1.0.0
 
-- First full release of the Antique tier: five of Antique Level guns, real bullets with headshots, ammo files, armed mobs, ammo HUD.
+- First full release of the Antique tier: five guns, real bullets with headshots, ammo files, armed mobs, ammo HUD.
 - All the languages of the original mod; the blueprint screen follows the game language.
 - English README and file summaries.
 - Built for Minecraft 26.4.1.
+- All code comments in English.
+- Fixed the first person gun sway on jumps and falls.
 - Gun information in the tooltip, a basic gun with ammo in the bonus chest, camera tilt when strafing (with a setting) and first person gun sway on jumps and falls.
 
 ## 0.15.19
