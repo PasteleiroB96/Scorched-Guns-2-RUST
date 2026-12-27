@@ -7,6 +7,8 @@ mod blueprint;
 mod blueprint_screen;
 mod bullets;
 mod effects;
+mod feel;
+mod loot;
 mod gun_types;
 mod guns;
 mod locks;
@@ -81,7 +83,15 @@ impl Hooks for ScGuns {
 
     // A arma na mao em primeira pessoa: o coice do tiro.
     fn render_hand(&self, host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) -> Flow {
-        guns::render_hand(host, event)
+        // The gun tips while jumping or falling (feel.rs); the pose is restored afterwards.
+        let sway = feel::gun_sway(event.render.partial);
+        event.draw.push();
+        if guns::holds_gun(host) && sway.abs() > 0.01 {
+            event.draw.rotate_about([1.0, 0.0, 0.0], sway, [0.4, -0.4, -0.7]);
+        }
+        let flow = guns::render_hand(host, event);
+        event.draw.pop();
+        flow
     }
 
     // Em primeira pessoa o clarao do atirador e desenhado na arma; a particula dele some.
@@ -158,6 +168,21 @@ impl Hooks for ScGuns {
         Flow::Continue
     }
 
+    // Gun information in the tooltip (guns/tooltip.rs).
+    fn item_tooltip(&self, host: &dyn ClientHost, event: &mut ItemTooltipEvent<'_>) {
+        guns::tooltip::add(host, event);
+    }
+
+    // Camera tilt (feel.rs).
+    fn camera_roll(&self, _: &dyn ClientHost, event: &mut CameraRollEvent) {
+        feel::camera_roll(event);
+    }
+
+    // A starter gun in the bonus chest (loot.rs).
+    fn loot_table_load(&self, _: &dyn DataLoadContext, event: &mut LootTableLoadEvent<'_>) {
+        loot::add_to_bonus_chest(event);
+    }
+
     // Ammo HUD in the bottom right corner (guns/hud.rs).
     fn render_gui_post(&self, host: &dyn ClientHost, event: &mut RenderGuiPostEvent<'_>) {
         guns::hud::render(host, event);
@@ -171,12 +196,19 @@ impl Hooks for ScGuns {
     fn client_tick_post(&self, host: &mut dyn ClientHost, _: &mut ClientTickPostEvent) {
         blueprint_screen::tick(host);
         guns::client_tick(host);
+        feel::client_tick(host);
     }
 
     fn register(&self, registrar: &mut dyn Registrar, _: &RegistrationContext) {
         // As chaves das particulas do tiro: o jogo so as resolve aqui, no registro.
         guns::register_particles(registrar);
         poses::register(registrar);
+        let _ = registrar.register_setting(SettingSpec::choice(
+            feel::TILT_SETTING,
+            "Camera tilt when strafing",
+            ["Only with guns", "Always"],
+            0,
+        ));
         let _ = registrar.register_setting(
             SettingSpec::toggle(guns::DELAY_METER, "Delay meter", false)
                 .tooltip("Shows, after each shot, how long the server took to answer"),

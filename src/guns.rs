@@ -9,6 +9,7 @@ pub mod hud;
 pub mod mannequin;
 mod quirks;
 pub mod mobs;
+pub mod tooltip;
 mod world;
 
 use crate::animation;
@@ -314,6 +315,15 @@ pub fn gun_id(host: &dyn Host, stack: &ItemStack) -> Option<String> {
 }
 
 // A id da arma que o jogador segura na mao principal (no cliente), se for uma das conhecidas.
+// For feel.rs.
+pub fn holds_gun(host: &dyn ClientHost) -> bool {
+    held_gun(host).is_some()
+}
+
+pub fn is_aiming(host: &dyn ClientHost) -> bool {
+    aiming(host).is_some()
+}
+
 fn held_gun(host: &dyn ClientHost) -> Option<String> {
     let held = host
         .local_player()
