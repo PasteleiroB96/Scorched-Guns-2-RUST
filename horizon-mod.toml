@@ -6,9 +6,19 @@ summary = "A port (by now closer to a remake) of Scorched Guns 2 to Horizon (Min
 version = "1.0.0"
 description = "Scorched Guns 2 for Horizon: the Antique tier. Gun Bench, five guns with real bullets and headshots, ammo types, armed mobs, and data files to add your own guns and ammo."
 authors = ["Ribs498", "Pastelb96"]
+owners = ["ribs498"]
+license = "GPL-3.0-only"
+source = "https://github.com/PasteleiroB96/Scorched-Guns-2-RUST"
 api = "0.2"
 side = "both"
 capabilities = ["registries"]
+
+[[versions]]
+version = "1.0.0"
+published = "2026-12-27"
+game = "26.4.1"
+file = "scguns.hmod"
+sha256 = "e4997a06c0e373a57349b2bfb5aebb256beaff2935d573a24fa4e13192ba6452"
 
 [native]
 game = "26.4.1"
