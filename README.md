@@ -1,6 +1,6 @@
 # Scorched Guns for Horizon
 
-A port (by now closer to a remake) of **Scorched Guns 2** to **Horizon** (Minecraft Rust Edition, Minecraft 26.3).
+A port (by now closer to a remake) of **Scorched Guns 2** to **Horizon** (Minecraft Rust Edition, Minecraft 26.4.1).
 
 **Version 1.0.0: the Antique tier.**
 
@@ -12,6 +12,9 @@ A port (by now closer to a remake) of **Scorched Guns 2** to **Horizon** (Minecr
 - World reactions: fragile blocks break, iron doors can be forced, bells, targets, TNT, water, candles, stalactites.
 - Skeletons, zombies and pillagers pick up dropped guns and use them.
 - Ammo HUD, five death messages, 13 languages.
+- Gun information in the item tooltip.
+- A starter gun and ammo in the bonus chest.
+- Camera tilt when strafing (mod setting: only with guns, or always) and gun sway when jumping or falling.
 
 ## Controls
 

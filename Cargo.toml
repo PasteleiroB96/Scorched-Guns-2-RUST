@@ -14,6 +14,3 @@ opt-level = "s"
 lto = true
 codegen-units = 1
 strip = true
-
-[package.metadata.horizon]
-sdk = "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"
