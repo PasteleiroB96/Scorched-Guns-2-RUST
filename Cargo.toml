@@ -2,7 +2,7 @@
 name = "scguns"
 version = "1.0.0"
 edition = "2021"
-publish = false
+publish = true
 
 [dependencies]
 horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }
