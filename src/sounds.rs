@@ -2,14 +2,14 @@
 
 use mod_api::serde_json::Value;
 
-// O som do tiro de uma arma sem o campo `fire`.
+// Shot sound of a gun without the `fire` field.
 pub const DEFAULT_FIRE: &str = "scguns:item.blackpowder.fire";
 
-// Quantos sons uma lista guarda e ate quantos segundos ela aceita: so para um arquivo errado nao encher a memoria.
+// How many sounds a list keeps and up to how many seconds it accepts: only so a wrong file does not fill memory.
 const MAX_CUES: usize = 64;
 const MAX_SECONDS: f64 = 600.0;
 
-// Um som marcado no tempo: `at` e o tick (contado do comeco da recarga ou do tiro) em que ele toca.
+// A timed sound: `at` is the tick (from the start of the reload or shot) at which it plays.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cue {
     pub at: i32,
@@ -22,7 +22,7 @@ pub struct Cue {
 pub struct GunSounds {
     fire: Option<String>,
     fire_volume: Option<f32>,
-    // Os da recarga e os que tocam depois do tiro, em ordem de tempo.
+    // Reload sounds and the ones played after a shot, in time order.
     pub reload: Vec<Cue>,
     pub shot: Vec<Cue>,
 }
@@ -48,18 +48,18 @@ impl GunSounds {
         }
     }
 
-    // O som do tiro: o da arma ou o padrao.
+    // The shot sound: the gun's or the default.
     pub fn fire(&self) -> &str {
         self.fire.as_deref().unwrap_or(DEFAULT_FIRE)
     }
 
-    // O volume do tiro: o da arma ou 1.
+    // The shot volume: the gun's or 1.
     pub fn fire_volume(&self) -> f32 {
         self.fire_volume.unwrap_or(1.0)
     }
 }
 
-// Um nome de som serve se for uma id de recurso do Minecraft: minuscula, numero e `_ . : / -`, com no maximo um `:`.
+// A sound name is valid if it is a Minecraft resource id: lowercase, digits and `_ . : / -`, with at most one `:`.
 fn valid(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 128
@@ -74,7 +74,7 @@ fn cues(value: Option<&Value>) -> Vec<Cue> {
         return Vec::new();
     };
     let mut cues: Vec<Cue> = list.iter().filter_map(cue).take(MAX_CUES).collect();
-    // A ordem estavel mantem a do arquivo para dois sons no mesmo tick.
+    // A stable sort keeps the file's order for two sounds on the same tick.
     cues.sort_by_key(|cue| cue.at);
     cues
 }
@@ -93,13 +93,13 @@ fn cue(entry: &Value) -> Option<Cue> {
     Some(Cue {
         at: (seconds * 20.0).round() as i32,
         name: name.to_string(),
-        // O mesmo limite do jogo: o tom vai de 0,5 a 2, e o volume nao passa de 4 aqui.
+        // Same limit as the game: pitch from 0.5 to 2, and volume no higher than 4 here.
         volume: number(2).clamp(0.0, 4.0) as f32,
         pitch: number(3).clamp(0.5, 2.0) as f32,
     })
 }
 
-// Os sons que tocam entre dois momentos: os que tem `previous < at <= now` (em ticks desde o comeco).
+// Sounds to play between two moments: those with `previous < at <= now` (ticks from the start).
 pub fn due(cues: &[Cue], previous: i32, now: i32) -> impl Iterator<Item = &Cue> {
     cues.iter()
         .filter(move |cue| cue.at > previous && cue.at <= now)
@@ -124,7 +124,7 @@ mod tests {
         assert_eq!(volume(json!({ "fire_volume": 2.0 })), 2.0);
         assert_eq!(volume(json!({ "fire_volume": 99 })), 4.0);
         assert_eq!(volume(json!({ "fire_volume": -3 })), 0.0);
-        assert_eq!(volume(json!({ "fire_volume": "alto" })), 1.0); // nao e numero: padrao
+        assert_eq!(volume(json!({ "fire_volume": "alto" })), 1.0); // not a number: default
         assert_eq!(volume(json!({ "fire_volume": null })), 1.0);
         assert_eq!(volume(json!({})), 1.0);
     }
@@ -137,7 +137,7 @@ mod tests {
             "shot": [[0.2083, "scguns:item.gun_sounds.metal"]]
         }}));
         assert_eq!(sounds.fire(), "scguns:item.meu.tiro");
-        // em ordem de tempo, mesmo que o arquivo nao esteja
+        // in time order, even if the file is not
         assert_eq!(sounds.reload[0], Cue { at: 4, name: "scguns:item.slap.slap".into(), volume: 1.0, pitch: 1.0 });
         assert_eq!(sounds.reload[1], Cue { at: 30, name: "scguns:item.rack.rack".into(), volume: 0.8, pitch: 1.2 });
         assert_eq!(sounds.shot.len(), 1);
@@ -147,20 +147,20 @@ mod tests {
     #[test]
     fn o_que_esta_errado_e_ignorado_e_o_resto_segue() {
         let sounds = GunSounds::read(&json!({ "sounds": {
-            "fire": "Nome Com Espaco",                          // invalido: volta ao padrao
+            "fire": "Nome Com Espaco",                          // invalid: back to the default
             "reload": [
                 [0.5, "scguns:item.slap.slap"],                  // ok
-                "texto solto",                                   // nao e lista
-                [],                                              // vazio
-                ["1.0", "scguns:item.rack.rack"],                // segundos como texto
-                [-1.0, "scguns:item.rack.rack"],                 // negativo
-                [999999.0, "scguns:item.rack.rack"],             // longe demais
-                [1.0, 42],                                       // nome que nao e texto
-                [1.0, "A:B:C"],                                  // dois ':'
-                [1.0, "MAIUSCULA:som"],                          // maiuscula
-                [1.0],                                           // sem nome
-                [2.0, "scguns:item.rack.rack", "alto", "agudo"], // volume e tom que nao servem: padrao
-                [3.0, "scguns:item.rack.rack", 99.0, 0.01]       // fora dos limites: e preso a eles
+                "texto solto",                                   // not a list
+                [],                                              // empty
+                ["1.0", "scguns:item.rack.rack"],                // seconds as text
+                [-1.0, "scguns:item.rack.rack"],                 // negative
+                [999999.0, "scguns:item.rack.rack"],             // too far
+                [1.0, 42],                                       // name that is not text
+                [1.0, "A:B:C"],                                  // two ':'
+                [1.0, "MAIUSCULA:som"],                          // uppercase
+                [1.0],                                           // no name
+                [2.0, "scguns:item.rack.rack", "alto", "agudo"], // unusable volume and pitch: default
+                [3.0, "scguns:item.rack.rack", 99.0, 0.01]       // out of range: clamped
             ],
             "shot": "nao e uma lista"
         }}));
@@ -196,11 +196,11 @@ mod tests {
             Cue { at: 30, name: "d".into(), volume: 1.0, pitch: 1.0 },
         ];
         let names = |previous, now| due(&cues, previous, now).map(|c| c.name.as_str()).collect::<Vec<_>>();
-        assert_eq!(names(-1, 0), ["a"]);            // o do tick 0 toca na partida
+        assert_eq!(names(-1, 0), ["a"]);            // the tick 0 one plays at the start
         assert_eq!(names(0, 1), Vec::<&str>::new());
-        assert_eq!(names(3, 4), ["b", "c"]);        // dois no mesmo tick, na ordem do arquivo
-        assert_eq!(names(4, 5), Vec::<&str>::new()); // nada repete
-        // passando todos os ticks de uma recarga de 74, cada som toca uma vez so
+        assert_eq!(names(3, 4), ["b", "c"]);        // two on the same tick, in file order
+        assert_eq!(names(4, 5), Vec::<&str>::new()); // nothing repeats
+        // going through every tick of a 74 tick reload, each sound plays exactly once
         let mut played = Vec::new();
         for now in 0..=74 { played.extend(due(&cues, now - 1, now).map(|c| c.name.clone())); }
         assert_eq!(played, ["a", "b", "c", "d"]);

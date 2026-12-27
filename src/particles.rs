@@ -3,11 +3,11 @@
 
 use mod_api::serde_json::Value;
 
-// Os tipos de particula que uma arma pode usar. O jogo so resolve as particulas na hora do registro, antes de os
-// dados das armas existirem, entao todas elas sao pedidas la (`guns::register_particles`) e um tipo que nao esta nesta
-// lista nao pode ser usado. Para acrescentar um: ponha o nome aqui. Ele precisa existir de verdade: um nome do
-// Minecraft que nao existe, ou um nome do mod sem o seu `assets/<namespace>/particles/<nome>.json`, faz o jogo
-// recusar o registro de todas as particulas.
+// The particle types a gun may use. The game only resolves particles at registration, before the
+// gun data exists, so all of them are requested there (`guns::register_particles`) and a type not in this
+// list cannot be used. To add one: put its name here. It must really exist: a Minecraft name that
+// does not exist, or a mod name without its `assets/<namespace>/particles/<name>.json`, makes the game
+// refuse the registration of all particles.
 pub const KNOWN: &[&str] = &[
     "scguns:muzzle_flash",
     "scguns:gun_smoke",
@@ -24,27 +24,27 @@ pub const KNOWN: &[&str] = &[
     "minecraft:crit",
 ];
 
-// Quantas rajadas uma arma guarda: so para um arquivo errado nao encher a memoria.
+// How many bursts a gun keeps: only so a wrong file does not fill memory.
 const MAX_BURSTS: usize = 16;
 
-// Uma rajada de particulas do tiro.
+// One particle burst of a shot.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Burst {
     pub name: String,
     pub count: i32,
     pub spread: f64,
     pub speed: f64,
-    // Quantos ticks depois do tiro a rajada sai, e o deslocamento dela em relacao ao ponto do cano.
+    // How many ticks after the shot the burst appears, and its offset from the muzzle point.
     pub delay: i32,
     pub offset: [f64; 3],
-    // Raio de um anel horizontal em volta do ponto do cano; 0 = rajada comum.
+    // Radius of a horizontal ring around the muzzle point; 0 = ordinary burst.
     pub ring: f64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct GunParticles {
     pub bursts: Vec<Burst>,
-    // O ajuste do ponto do cano: [direita, cima, a frente], em blocos.
+    // Muzzle point adjustment: [right, up, forward], in blocks.
     pub muzzle: [f64; 3],
 }
 
@@ -67,7 +67,7 @@ fn burst(entry: &Value) -> Option<Burst> {
     if !KNOWN.contains(&name) {
         return None;
     }
-    // Um numero que falta ou nao serve vale o padrao; um fora dos limites e preso a eles.
+    // A missing or unusable number takes the default; one out of range is clamped.
     let number = |key: &str, default: f64, min: f64, max: f64| {
         entry
             .get(key)
@@ -87,8 +87,8 @@ fn burst(entry: &Value) -> Option<Burst> {
     })
 }
 
-// Uma particula do anel, com as contas do original: o deslocamento em relacao ao cano e a velocidade.
-// `rolls` sao sorteios de 0 a 1.
+// One particle of the ring, with the original's math: offset from the muzzle and velocity.
+// `rolls` are random numbers from 0 to 1.
 pub fn ring_particle(ring: f64, spread: f64, rolls: [f64; 6]) -> ([f64; 3], [f64; 3]) {
     let [turn, reach, up, side, ahead, fast] = rolls;
     let angle = turn * std::f64::consts::TAU;
@@ -103,7 +103,7 @@ pub fn ring_particle(ring: f64, spread: f64, rolls: [f64; 6]) -> ([f64; 3], [f64
     (offset, velocity)
 }
 
-// Tres numeros finitos (de -4 a 4), ou nada (sem ajuste).
+// Three finite numbers (-4 to 4), or nothing (no adjustment).
 fn triple(value: Option<&Value>) -> [f64; 3] {
     let Some(list) = value.and_then(Value::as_array) else {
         return [0.0; 3];
@@ -121,16 +121,16 @@ fn triple(value: Option<&Value>) -> [f64; 3] {
     out
 }
 
-// O ponto do cano no mundo: `origin` (onde a flecha nasce) deslocado por `offset` = [direita, cima, a frente] no
-// referencial de `look`, a direcao do olhar. Sem ajuste, ou com um olhar sem direcao, devolve `origin`.
+// The muzzle point in the world: `origin` (where the bullet starts) moved by `offset` = [right, up, forward] in
+// the frame of `look`, the view direction. Without adjustment, or with a look without direction, returns `origin`.
 pub fn muzzle_point(origin: [f64; 3], look: [f64; 3], offset: [f64; 3]) -> [f64; 3] {
     let length = (look[0] * look[0] + look[1] * look[1] + look[2] * look[2]).sqrt();
     if !(length > 1e-9) || offset == [0.0; 3] {
         return origin;
     }
     let forward = [look[0] / length, look[1] / length, look[2] / length];
-    // A direita de quem olha: a frente vezes o "cima" do mundo. Olhando reto para cima ou para baixo nao ha direita
-    // certa, e vale o leste.
+    // The viewer's right: forward times the world's "up". Looking straight up or down there is no
+    // definite right, and east is used.
     let (right_x, right_z) = (-forward[2], forward[0]);
     let flat = (right_x * right_x + right_z * right_z).sqrt();
     let right = if flat < 1e-6 {
@@ -138,7 +138,7 @@ pub fn muzzle_point(origin: [f64; 3], look: [f64; 3], offset: [f64; 3]) -> [f64;
     } else {
         [right_x / flat, 0.0, right_z / flat]
     };
-    // O "cima" de quem olha: a direita vezes a frente.
+    // The viewer's "up": right times forward.
     let up = [
         right[1] * forward[2] - right[2] * forward[1],
         right[2] * forward[0] - right[0] * forward[2],
@@ -182,7 +182,7 @@ mod tests {
         assert_eq!(particles.bursts[0], Burst { name: "scguns:muzzle_flash".into(), count: 1, spread: 0.0, speed: 0.0, delay: 0, offset: [0.0; 3], ring: 0.0 });
         assert_eq!(particles.bursts[1], Burst { name: "minecraft:campfire_cosy_smoke".into(), count: 15, spread: 0.7, speed: 0.0, delay: 0, offset: [0.0; 3], ring: 0.0 });
         assert_eq!((particles.bursts[2].count, particles.bursts[2].spread, particles.bursts[2].speed), (64, 4.0, 0.0));
-        assert_eq!((particles.bursts[3].count, particles.bursts[3].spread), (1, 0.0)); // nao servem: padrao
+        assert_eq!((particles.bursts[3].count, particles.bursts[3].spread), (1, 0.0)); // unusable: default
         assert_eq!(particles.muzzle, [0.1, -0.2, 0.3]);
     }
 
@@ -195,24 +195,24 @@ mod tests {
             { "type": "scguns:muzzle_flash", "delay": "logo", "offset": "perto" }
         ]}));
         assert_eq!((particles.bursts[0].delay, particles.bursts[0].offset), (5, [0.1, 0.2, -0.3]));
-        assert_eq!((particles.bursts[1].delay, particles.bursts[1].offset), (100, [4.0, -4.0, 0.0])); // presos aos limites
-        assert_eq!((particles.bursts[2].delay, particles.bursts[2].offset), (0, [0.0; 3]));           // negativo e deslocamento incompleto
-        assert_eq!((particles.bursts[3].delay, particles.bursts[3].offset), (0, [0.0; 3]));           // nao sao numeros: padrao
+        assert_eq!((particles.bursts[1].delay, particles.bursts[1].offset), (100, [4.0, -4.0, 0.0])); // clamped to the limits
+        assert_eq!((particles.bursts[2].delay, particles.bursts[2].offset), (0, [0.0; 3]));           // negative and incomplete offset
+        assert_eq!((particles.bursts[3].delay, particles.bursts[3].offset), (0, [0.0; 3]));           // not numbers: default
     }
 
     #[test]
     fn o_que_esta_errado_e_ignorado_e_o_resto_segue() {
         let particles = GunParticles::read(&json!({
             "particles": [
-                { "type": "minecraft:inexistente" },     // fora da lista
-                { "type": "outro:addon" },               // fora da lista
-                { "type": 5 },                           // nao e texto
-                { "count": 3 },                          // sem tipo
+                { "type": "minecraft:inexistente" },     // not in the list
+                { "type": "outro:addon" },               // not in the list
+                { "type": 5 },                           // not text
+                { "count": 3 },                          // no type
                 "texto solto",
                 [],
-                { "type": "minecraft:poof", "count": 2 } // o unico bom
+                { "type": "minecraft:poof", "count": 2 } // the only good one
             ],
-            "muzzle": [1.0, 2.0]                          // com dois numeros so: sem ajuste
+            "muzzle": [1.0, 2.0]                          // only two numbers: no adjustment
         }));
         assert_eq!(particles.bursts.len(), 1);
         assert_eq!(particles.bursts[0].name, "minecraft:poof");
@@ -238,7 +238,7 @@ mod tests {
 
     #[test]
     fn a_lista_de_tipos_so_tem_nomes_certos() {
-        // um nome repetido ou mal escrito faria o jogo recusar o registro de todas as particulas
+        // a repeated or misspelled name would make the game refuse all particles
         let mut sorted: Vec<&str> = KNOWN.to_vec();
         sorted.sort();
         sorted.dedup();
@@ -259,21 +259,21 @@ mod tests {
     #[test]
     fn o_ponto_do_cano_segue_o_olhar() {
         let origin = [10.0, 64.0, -5.0];
-        // sem ajuste: o proprio ponto
+        // no adjustment: the point itself
         assert_eq!(muzzle_point(origin, [0.0, 0.0, 1.0], [0.0; 3]), origin);
-        // olhando para o sul (+z): a direita de quem olha e o oeste (-x), a frente e +z, e cima e +y
+        // looking south (+z): the viewer's right is west (-x), forward is +z, up is +y
         assert!(near(muzzle_point(origin, [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]), [9.0, 64.0, -5.0]));
         assert!(near(muzzle_point(origin, [0.0, 0.0, 1.0], [0.0, 0.5, 0.0]), [10.0, 64.5, -5.0]));
         assert!(near(muzzle_point(origin, [0.0, 0.0, 1.0], [0.0, 0.0, 2.0]), [10.0, 64.0, -3.0]));
-        // olhando para o leste (+x): a direita e o sul (+z)
+        // looking east (+x): right is south (+z)
         assert!(near(muzzle_point(origin, [1.0, 0.0, 0.0], [1.0, 0.0, 0.0]), [10.0, 64.0, -4.0]));
-        // o tamanho do olhar nao importa
+        // the length of the look does not matter
         assert!(near(muzzle_point(origin, [0.0, 0.0, 30.0], [1.0, 0.0, 0.0]), [9.0, 64.0, -5.0]));
-        // olhando para cima ou sem direcao: nao ha NaN
+        // looking up or without direction: no NaN
         for look in [[0.0, 1.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 0.0], [0.3, 0.9, -0.2]] {
             assert!(muzzle_point(origin, look, [0.5, 0.5, 0.5]).iter().all(|v| v.is_finite()));
         }
-        // inclinado para cima: a frente sobe junto com o olhar, e a direita continua horizontal
+        // tilted up: forward rises with the look, and right stays horizontal
         let p = muzzle_point(origin, [0.0, 0.6, 0.8], [0.0, 0.0, 1.0]);
         assert!(near(p, [10.0, 64.6, -4.2]));
         assert!(near(muzzle_point(origin, [0.0, 0.6, 0.8], [1.0, 0.0, 0.0]), [9.0, 64.0, -5.0]));

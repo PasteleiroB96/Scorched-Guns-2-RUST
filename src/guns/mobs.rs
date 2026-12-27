@@ -12,8 +12,8 @@ enum Family {
     Pillager,
 }
 
-// Como cada familia luta: alcance (blocos), erro da mira (graus), se antecipa o alvo, se para para atirar e o
-// empurrao para tras a cada tiro.
+// How each family fights: range (blocks), aim error (degrees), whether it leads the target, stops to shoot, and
+// the push backwards on each shot.
 struct Style {
     range: f64,
     error: f64,
@@ -39,24 +39,24 @@ impl Family {
     }
 }
 
-// O que o mod lembra de um mob armado.
+// What the mod remembers of an armed mob.
 struct State {
-    // Ticks ate o proximo tiro, e balas que restam antes da recarga.
+    // Ticks until the next shot, and rounds left before reloading.
     wait: i32,
     rounds: u8,
-    // O jogador mirado e onde o alvo estava no tick anterior (para antecipar).
+    // The aimed player and where the target was on the previous tick (to lead it).
     player: Option<u128>,
     last: Option<[f64; 3]>,
     // Whether the target was visible at the last check.
     sees: bool,
 }
 
-// Os mobs armados, pelo numero da entidade.
+// Armed mobs, by entity number.
 static ARMED: Mutex<BTreeMap<u32, State>> = Mutex::new(BTreeMap::new());
 static CLOCK: AtomicU32 = AtomicU32::new(0);
-// De quantos em quantos ticks um mob procura arma no chao e um novo alvo.
+// How often (ticks) a mob looks for a gun on the ground and for a new target.
 const LOOK_EVERY: u32 = 10;
-// O tempo para mirar antes do primeiro tiro.
+// Time to aim before the first shot.
 const AIM_TICKS: i32 = 20;
 const CLEAN_EVERY: u32 = 200;
 // The line of sight is a raycast: checked every few ticks, not on every one.
@@ -75,7 +75,7 @@ pub fn tick(host: &mut dyn ServerHost) {
     }
 }
 
-// Pelas tags do jogo (onde os mods costumam por os seus) e, por garantia, pelo nome.
+// By the game's tags (where mods usually add theirs) and, to be safe, by name.
 fn family(host: &dyn ServerHost, kind: &str) -> Option<Family> {
     let name = kind.split_once(':').map_or(kind, |(_, path)| path);
     if ["horse", "nautilus", "camel"].iter().any(|not| name.contains(not)) {
@@ -100,7 +100,7 @@ fn family(host: &dyn ServerHost, kind: &str) -> Option<Family> {
 pub fn entity_tick(host: &mut dyn ServerHost, event: &mut EntityTickPostEvent<'_>) {
     let id = event.entity;
     let slow = CLOCK.load(AtomicOrdering::Relaxed).wrapping_add(id) % LOOK_EVERY == 0;
-    // A maioria das entidades sai aqui, sem nenhuma consulta ao jogo.
+    // Most entities leave here, without any query to the game.
     if !slow && !ARMED.guard().contains_key(&id) {
         return;
     }
@@ -122,7 +122,7 @@ pub fn entity_tick(host: &mut dyn ServerHost, event: &mut EntityTickPostEvent<'_
     let gun = match living.hand_item(host, Hand::Main) {
         Some(held) => match gun_for(host, &held) {
             Some(gun) => gun,
-            // Ja esta armado com outra coisa: nao pega nada.
+            // Already armed with something else: picks nothing up.
             None => {
                 ARMED.guard().remove(&id);
                 return;
@@ -139,7 +139,7 @@ pub fn entity_tick(host: &mut dyn ServerHost, event: &mut EntityTickPostEvent<'_
     if family == Family::Pillager && (slow || !ARMED.guard().contains_key(&id)) {
         as_crossbow(host, entity, living, &gun, slow);
     }
-    // O estado sai do mapa durante o tick, para nenhuma chamada ao jogo ficar com o mapa trancado.
+    // The state leaves the map during the tick, so no game call runs with the map locked.
     let mut state = ARMED.guard().remove(&id).unwrap_or(State {
         wait: AIM_TICKS,
         rounds: gun.magazine,
@@ -151,11 +151,11 @@ pub fn entity_tick(host: &mut dyn ServerHost, event: &mut EntityTickPostEvent<'_
     ARMED.guard().insert(id, state);
 }
 
-// A marca na besta que faz as vezes de uma arma: qual arma e, e o item original.
+// Mark on the crossbow standing in for a gun: which gun it is, and the original item.
 const DISGUISE: &str = "scguns_gun";
 const ORIGINAL: &str = "scguns_original";
 
-// A id da arma de uma besta disfarcada.
+// Gun id of a disguised crossbow.
 pub fn disguised_as(stack: &ItemStack) -> Option<Tag> {
     match crate::blueprint::stored_data(stack).get(&DISGUISE.into()) {
         Some(tag @ Tag::String(_)) => Some(tag.clone()),
@@ -163,8 +163,8 @@ pub fn disguised_as(stack: &ItemStack) -> Option<Tag> {
     }
 }
 
-// O jogo so estica os bracos do Pillager com uma besta: ele passa a segurar uma, com a aparencia da arma, e perde o
-// comportamento de atirar flechas com ela.
+// The game only stretches a Pillager's arms with a crossbow: it holds one, looking like the gun, and loses the
+// behaviour of shooting arrows with it.
 fn as_crossbow(
     host: &mut dyn ServerHost,
     entity: EntityRef,
@@ -180,7 +180,7 @@ fn as_crossbow(
             let _ = living.set_equipment(host, EquipmentSlot::MainHand, Some(crossbow));
         }
     }
-    // Conferido de tempos em tempos: o mob carregado do disco ganha o comportamento de novo.
+    // Checked from time to time: a mob loaded from disk gets the behaviour again.
     if !slow {
         return;
     }
@@ -210,7 +210,7 @@ fn disguise(host: &dyn Host, held: &ItemStack, gun: &Gun) -> Option<ItemStack> {
     Some(crossbow)
 }
 
-// A arma que volta ao chao: a original, se a mao segura a besta disfarcada.
+// The gun that drops back: the original, if the hand holds the disguised crossbow.
 fn original(host: &dyn Host, held: ItemStack) -> ItemStack {
     match crate::blueprint::stored_data(&held).get(&ORIGINAL.into()) {
         Some(Tag::Compound(nbt)) => ItemStack::from_nbt(host, nbt).unwrap_or(held),
@@ -228,7 +228,7 @@ pub(super) fn pick_up(host: &mut dyn ServerHost, entity: EntityRef, living: Livi
         let Some(item) = host.item_entity(found) else {
             continue;
         };
-        // Uma arma recem-largada ainda nao pode ser pega.
+        // A freshly dropped gun cannot be picked up yet.
         if item.pickup_delay(host) != Some(0) {
             continue;
         }
@@ -246,7 +246,7 @@ pub(super) fn pick_up(host: &mut dyn ServerHost, entity: EntityRef, living: Livi
         }
         let _ = found.discard(host);
         if let Some(mob) = host.mob(entity) {
-            // Para ele nao sumir com a arma, nem troca-la por outra coisa do chao.
+            // So it does not despawn with the gun, nor swap it for something else on the ground.
             let _ = mob.set_persistence_required(host);
             let _ = mob.set_can_pick_up_loot(host, false);
         }
@@ -272,7 +272,7 @@ fn fight(
     let (Some(eye), Some(level)) = (entity.eye_position(host), host.level(dimension)) else {
         return;
     };
-    // O jogo so enxerga de perto: o mod procura o jogador mais proximo a vista, ate o alcance da familia.
+    // The game only sees close by: the mod looks for the nearest visible player, up to the family's range.
     if slow {
         state.player = nearest_player(host, level, dimension, mob.living(), eye, style.range);
     }
@@ -304,7 +304,7 @@ fn fight(
     if let Some(living) = host.living(target) {
         let _ = mob.set_target(host, Some(living));
     }
-    // Os olhos, como o proprio jogo olha: outro ponto faria a cabeca oscilar entre os dois.
+    // The eyes, as the game itself looks: another point would make the head swing between the two.
     let _ = mob.look_at(host, head);
     if style.holds {
         let _ = mob.stop(host);
@@ -313,7 +313,7 @@ fn fight(
         return;
     }
 
-    // Antecipa: onde o alvo estara quando a bala chegar.
+    // Lead the target: where it will be when the bullet arrives.
     let mut aim = center;
     if style.leads {
         if let Some(previous) = previous {
@@ -344,7 +344,7 @@ fn fight(
     }
 }
 
-// Um tiro de quem nao e jogador: as balas, o som e as particulas.
+// A shot by a non-player: bullets, sound and particles.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn fire(
     host: &mut dyn ServerHost,
@@ -396,8 +396,8 @@ pub(super) fn fire(
     spawn_particles(host, level, None, gun, pos, look);
 }
 
-// O jogador em Sobrevivencia ou Aventura mais proximo que o mob consegue ver.
-// Os jogadores achados pela ultima busca (dimensao, relogio, centro e quem), que os mobs proximos dividem.
+// The nearest Survival or Adventure player the mob can see.
+// Players found by the last search (dimension, clock, center and who), shared by nearby mobs.
 struct Seen {
     dimension: String,
     clock: u32,
@@ -406,7 +406,7 @@ struct Seen {
 }
 
 static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
-// Ate onde do centro da ultima busca um mob ainda a aproveita.
+// How far from the center of the last search a mob still reuses it.
 const SHARE: f64 = 32.0;
 
 fn players_near(
@@ -425,7 +425,7 @@ fn players_near(
             return seen.players.clone();
         }
     }
-    // O maior alcance mais a folga, para servir os vizinhos de qualquer familia.
+    // The largest range plus slack, to serve neighbours of any family.
     let reach = range.max(64.0) + SHARE;
     let low = eye.map(|value| value - reach);
     let high = eye.map(|value| value + reach);
@@ -446,7 +446,7 @@ fn players_near(
     players
 }
 
-// O jogador em Sobrevivencia ou Aventura mais proximo que o mob consegue ver.
+// The nearest Survival or Adventure player the mob can see.
 fn nearest_player(
     host: &mut dyn ServerHost,
     level: LevelRef,
@@ -478,7 +478,7 @@ fn nearest_player(
     best.map(|(_, uuid)| uuid)
 }
 
-// Ao morrer, o mob armado sempre devolve a arma.
+// On death, an armed mob always gives the gun back.
 pub fn death(host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flow {
     ARMED.guard().remove(&event.entity);
     if family(host, event.kind).is_none() && event.kind != mannequin::KIND {
@@ -494,7 +494,7 @@ pub fn death(host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flo
         return Flow::Continue;
     };
     if gun_for(host, &held).is_some() {
-        // Tira da mao antes de largar, para o jogo nao largar uma segunda.
+        // Take it out of the hand before dropping, so the game does not drop a second one.
         let _ = living.set_equipment(host, EquipmentSlot::MainHand, None);
         let gun = original(host, held);
         let _ = entity.spawn_at_location(host, gun, 0.5);

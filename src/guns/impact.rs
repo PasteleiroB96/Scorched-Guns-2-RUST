@@ -4,10 +4,10 @@
 use super::*;
 
 const FORCED_DOORS: &str = "scguns:bullet_forced_doors";
-// Quanto tempo as abelhas soltas ficam bravas (ticks).
+// How long released bees stay angry (ticks).
 const ANGER_TICKS: i64 = 600;
 
-// O que um bloco guarda, lido antes de ele quebrar.
+// What a block holds, read before it breaks.
 pub(super) struct Contents {
     bees: Vec<Compound>,
     bone_meal: bool,
@@ -27,13 +27,13 @@ pub(super) fn contents(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]
             }
         }
     }
-    // So a composteira pronta (nivel 8) tem um item dentro.
+    // Only a full composter (level 8) has an item inside.
     let bone_meal = level.block_property(host, pos, "level").as_deref() == Some("8")
         && level.block_property(host, pos, "honey_level").is_none();
     Contents { bees, bone_meal }
 }
 
-// Depois de o bloco quebrar: solta o que havia nele. As abelhas saem bravas com quem atirou.
+// After the block breaks: release what it held. Bees come out angry at the shooter.
 pub(super) fn release(
     host: &mut dyn ServerHost,
     level: LevelRef,
@@ -77,8 +77,8 @@ pub(super) fn release(
     }
 }
 
-// Uma arma pesada contra uma porta de ferro, "aberta" ou "fechada" para o jogo (o que vale e de que lado do bloco a
-// folha esta): no sentido em que ela gira, ela vai; contra o batente, quebra. Devolve se a porta foi atingida assim.
+// A heavy gun against an iron door, "open" or "closed" to the game (what matters is which side of the block the
+// panel is on): pushed the way it swings, it moves; against the frame, it breaks. Returns whether the door was hit so.
 pub(super) fn force_door(
     host: &mut dyn ServerHost,
     level: LevelRef,
@@ -100,10 +100,10 @@ pub(super) fn force_door(
     };
     let open = level.block_property(host, pos, "open").as_deref() == Some("true");
     let right = level.block_property(host, pos, "hinge").as_deref() == Some("right");
-    // O lado das dobradicas: a direita de quem olha para `facing`, ou a esquerda.
+    // The hinge side: to the right of whoever looks toward `facing`, or the left.
     let turn = if right { 1.0 } else { -1.0 };
     let hinge = [-facing[1] * turn, facing[0] * turn];
-    // O sentido do empurrao que move a folha: fechada, para o `facing`; aberta, para longe das dobradicas.
+    // Push direction that moves the panel: closed, toward `facing`; open, away from the hinges.
     let swing = if open {
         [-hinge[0], -hinge[1]]
     } else {
@@ -111,7 +111,7 @@ pub(super) fn force_door(
     };
     let along = velocity[0] * swing[0] + velocity[2] * swing[1];
     let speed = velocity.iter().map(|value| value * value).sum::<f64>().sqrt();
-    // Um tiro de raspao, na quina da folha, nao move nem quebra.
+    // A grazing shot on the panel's edge neither moves nor breaks it.
     if along.abs() < speed * 0.2 {
         return false;
     }

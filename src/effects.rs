@@ -6,13 +6,13 @@ use crate::particles::ring_particle;
 use mod_api::*;
 use std::sync::Mutex;
 
-// Alcance (blocos) dos sons de manuseio e do disparo.
+// Range (blocks) of handling sounds and of the shot.
 pub const HANDLING_RANGE: f64 = 10.0;
 pub const SHOT_RANGE: f64 = 32.0;
-// Por quantos ticks um som e acompanhado.
+// For how many ticks a sound is followed.
 const FOLLOW_TICKS: u32 = 100;
 
-// Um som de arma: quem o fez (numero da entidade), o volume de perto, o alcance, e se o proprio atirador ja o ouviu.
+// A gun sound: who made it (entity number), volume up close, range, and whether the shooter already heard it.
 #[derive(Clone)]
 pub struct Cue {
     pub name: String,
@@ -23,7 +23,7 @@ pub struct Cue {
     pub heard_by_emitter: bool,
 }
 
-// Um anel de particulas em volta de um ponto.
+// A ring of particles around a point.
 #[derive(Clone)]
 pub struct Ring {
     pub particle: String,
@@ -130,7 +130,7 @@ pub fn send_ring(host: &mut dyn ServerHost, level: LevelRef, ring: Ring) {
     }
 }
 
-// O volume pela distancia: cheio em cima, 75% na metade do alcance e zero no fim dele.
+// Volume by distance: full up close, 75% at half the range and zero at its end.
 pub fn loudness(distance: f64, range: f64) -> f64 {
     let part = (distance / range.max(0.1)).clamp(0.0, 1.0);
     if part <= 0.5 {
@@ -140,7 +140,7 @@ pub fn loudness(distance: f64, range: f64) -> f64 {
     }
 }
 
-// Onde o som deve estar e a que distancia do ouvido: o do proprio jogador vai junto com a camera.
+// Where the sound should be and how far from the ear: the player's own goes with the camera.
 fn place(host: &dyn ClientHost, emitter: u32) -> Option<([f64; 3], f64)> {
     let ear = host.camera()?.position;
     let own = host
@@ -157,7 +157,7 @@ fn place(host: &dyn ClientHost, emitter: u32) -> Option<([f64; 3], f64)> {
     Some((at, away))
 }
 
-// Toca um som neste cliente e passa a acompanha-lo.
+// Plays a sound on this client and starts following it.
 pub fn play(host: &mut dyn ClientHost, cue: &Cue) {
     let Some((at, away)) = place(host, cue.emitter) else {
         return;
@@ -185,7 +185,7 @@ pub fn client_tick(host: &mut dyn ClientHost, particle_key: impl Fn(&str) -> Opt
             return false;
         };
         let _ = entry.sound.set_position(host, at);
-        // Um volume zero pararia o som de vez: fica um quase nada, para voltar quando chegar perto.
+        // A zero volume would stop the sound for good: keep a tiny bit, so it comes back when near.
         let volume = (f64::from(entry.volume) * loudness(away, entry.range)).max(0.001);
         let _ = entry.sound.fade(host, volume as f32, 1);
         entry.age < FOLLOW_TICKS

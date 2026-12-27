@@ -9,8 +9,8 @@ const TYPES: [(&str, &str); 3] = [
     ("shotgun", r#"{"draw":8,"heavy":true,"shield":{"wear":10,"disable_chance":1.0},"damage":17.0,"wear":1,"rate":6,"magazine":1,"reload":78,"pellets":25,"spread":3.5,"speed":5.0,"life":35,"falloff":{"start":7.5,"end":22.5,"min":0.3},"sounds":{"fire":"scguns:item.blackpowder.fire","fire_volume":2.0,"reload":[[0.6667,"scguns:item.slap.slap"],[1.5,"scguns:item.rack.rack"],[2.125,"scguns:item.rusty_gnat.copper_jam"],[3.3333,"scguns:item.rack.rack"]]},"particles":[{"type":"scguns:muzzle_flash"},{"type":"scguns:muzzle_flash","offset":[0,0,-0.08]},{"type":"scguns:muzzle_flash","offset":[0,0,-0.16]},{"type":"scguns:gun_smoke","count":25,"spread":0.7,"ring":0.7,"delay":5}],"muzzle":[0.26,-0.04,0.4]}"#),
 ];
 
-// O arquivo de uma arma completado pelo tipo dele. Sem `type` (ou com um desconhecido) fica como esta, fora os
-// atalhos `shoot_particles` e `smoke`.
+// A gun file completed by its type. Without `type` (or with an unknown one) it stays as is, apart from the
+// `shoot_particles` and `smoke` shortcuts.
 pub fn expand(file: &Value) -> Value {
     let kind = file.get("type").and_then(Value::as_str);
     let mut gun = TYPES
@@ -19,7 +19,7 @@ pub fn expand(file: &Value) -> Value {
         .and_then(|(_, preset)| serde_json::from_str(preset).ok())
         .unwrap_or_else(|| json!({}));
     merge(&mut gun, file);
-    // `shoot_particles`: uma particula so ao atirar; em branco, nenhuma. A lista `particles` do arquivo ganha dela.
+    // `shoot_particles`: a single particle on firing; empty means none. The file's `particles` list wins over it.
     if let (Some(name), None) = (
         file.get("shoot_particles").and_then(Value::as_str),
         file.get("particles"),
@@ -30,7 +30,7 @@ pub fn expand(file: &Value) -> Value {
             json!([{ "type": name }])
         };
     }
-    // `smoke`: so a quantidade de fumaca.
+    // `smoke`: only the amount of smoke.
     if let Some(count) = file.get("smoke") {
         if let Some(bursts) = gun.get_mut("particles").and_then(Value::as_array_mut) {
             for burst in bursts {

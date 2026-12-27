@@ -8,15 +8,15 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex, RwLock};
 use crate::locks::{MutexExt, RwLockExt};
 
-// A pasta de assets lida, e as subpastas de cada tipo.
+// The assets folder that is read, with one subfolder per kind of file.
 const DIRECTORY: &str = "gun_animations";
 const SHOT: &str = "shot";
 const AIM: &str = "aim";
 const MODEL: &str = "model";
 const CLIP: &str = "clip";
 
-// Um coice: a pose no pico e os ticks que ele leva para subir ao pico e para voltar, e o recuo da camera a cada tiro
-// (`camera_up` e o quanto ela sobe e `camera_side` o desvio maximo para o lado, em graus).
+// A kick: the pose at its peak, the ticks to rise and to return, and the camera recoil of each shot
+// (`camera_up`: how far it goes up; `camera_side`: largest sideways drift, in degrees).
 #[derive(Clone, Copy)]
 struct Shot {
     translation: [f32; 3],
@@ -27,13 +27,13 @@ struct Shot {
     camera_side: f32,
 }
 
-// A mira: onde o centro da arma termina com a mira cheia, `position` em blocos medido a partir do centro da tela
-// ([direita, cima, perto de voce]; [0, 0, 0] poe a arma exatamente no centro), a rotacao nesse ponto, os ticks que
-// ela leva para chegar (`enter`) e para sair (`exit`) e quantos blocos o item da outra mao desce enquanto se mira
-// (`offhand_drop`; 0 deixa a outra mao como esta, para as armas que o personagem segura com as duas maos), e o
-// quanto o campo de visao fecha ao mirar (`zoom`; 1 nao muda nada, menos que isso aproxima a imagem). `hold` e a pose
-// de repouso: quanto a arma fica deslocada da posicao padrao da mao do jogo quando nao se mira ([direita, cima, perto
-// de voce], em blocos); some aos poucos enquanto se mira, porque a mira ja termina onde foi calibrada.
+// Aiming: where the center of the gun ends up at full aim, `position` in blocks from the center of the screen
+// ([right, up, toward you]; [0, 0, 0] puts the gun dead center), the rotation there, the ticks it takes to
+// get there (`enter`) and back (`exit`), how many blocks the off hand item drops while aiming
+// (`offhand_drop`; 0 leaves the other hand alone, for guns held with both hands), and how much
+// the field of view narrows (`zoom`; 1 changes nothing, less than that brings the image closer). `hold` is the
+// rest pose: how far the gun sits from the game's usual hand position when not aiming ([right, up, toward
+// you], in blocks); it fades out while aiming, since the aim already ends where it was calibrated.
 #[derive(Clone, Copy)]
 struct Aim {
     position: [f32; 3],
@@ -45,7 +45,7 @@ struct Aim {
     hold: [f32; 3],
 }
 
-// As animacoes de uma arma sem arquivo.
+// Animations of a gun without a file.
 const DEFAULT_SHOT: Shot = Shot {
     translation: [0.0, 0.0, 0.1],
     rotation: [8.0, 0.0, 0.0],
@@ -65,16 +65,16 @@ const DEFAULT_AIM: Aim = Aim {
     hold: [-0.29, 0.25, 0.14],
 };
 
-// O modelo de uma arma para desenhar a mao com caixas: ossos (em hierarquia) com as caixas, que sao os elementos de um
-// JSON de modelo de item (cada uma com a sua rotacao e as suas faces, o UV se tem), mais a escala que o jogo da ao item
-// na mao e o sprite da textura.
+// The model of a gun drawn in the hand with boxes: a hierarchy of bones holding boxes, which are the elements of an
+// item model JSON (each with its rotation and faces, UV if present), plus the scale the game gives the item
+// in hand and the texture sprite.
 #[derive(Clone)]
 struct Cube {
     from: [f32; 3],
     to: [f32; 3],
     turn: Option<CubeTurn>,
-    // As seis faces na ordem de `native_draw_cube` (baixo, cima, norte, sul, oeste, leste): `None` sem a face,
-    // `Some(None)` com o UV da propria caixa e `Some(Some(uv))` com o UV do arquivo (0 a 16 por lado).
+    // The six faces in `native_draw_cube` order (down, up, north, south, west, east): `None` without the face,
+    // `Some(None)` with the box's own UV and `Some(Some(uv))` with the UV from the file (0 to 16 per side).
     faces: [Option<Option<[f32; 4]>>; 6],
 }
 
@@ -85,8 +85,8 @@ struct CubeTurn {
     origin: [f32; 3],
 }
 
-// Um osso: as caixas que ele leva, o pivo em que ele gira (no espaco do modelo, 0 a 16 por lado) e os ossos filhos
-// (indices em `Model::bones`), que acompanham o movimento dele.
+// A bone: its boxes, the pivot it turns around (model space, 0 to 16 per side) and its child bones
+// (indices into `Model::bones`), which follow its movement.
 #[derive(Clone)]
 struct Bone {
     name: String,
@@ -98,27 +98,27 @@ struct Bone {
 #[derive(Clone)]
 struct Model {
     bones: Vec<Bone>,
-    // Os ossos sem pai (por onde o desenho comeca).
+    // Bones without a parent (where drawing starts).
     roots: Vec<usize>,
     scale: f32,
     sprite: String,
-    // Quantas unidades do modelo vale uma unidade da geometria original (o modelo de item e a geometria escalada);
-    // converte as posicoes dos clipes, que vem na unidade da geometria original.
+    // How many model units one unit of the original geometry is worth (the item model is that geometry scaled);
+    // converts clip positions, which come in original geometry units.
     geo_scale: f32,
-    // Os sinais que levam as rotacoes dos clipes (X, Y, Z) aos graus que o desenho usa: o original usa X e Y invertidos
-    // e Z igual, entao o padrao e [-1, -1, 1]. Se uma rotacao sair ao contrario, troca-se o sinal dela no modelo.
+    // Signs that turn the clip rotations (X, Y, Z) into the degrees used when drawing: the original has X and Y inverted
+    // and Z unchanged, so the default is [-1, -1, 1]. If a rotation comes out backwards, flip its sign in the model.
     rotation_signs: [f32; 3],
-    // O clarao do cano, desenhado junto com a arma (o bloco `flash` do modelo).
+    // The muzzle flash, drawn with the gun (the `flash` block of the model).
     flash: Option<Flash>,
-    // Os ossos onde os bracos do jogador sao desenhados (o bloco `arms` do modelo), cada um com o pivo na unidade da
-    // geometria original.
+    // The bones where the player's arms are drawn (the `arms` block of the model), each with its pivot in original
+    // geometry units.
     arms: Vec<(String, [f32; 3])>,
-    // Se em terceira pessoa o braco fica esticado, apontando (`"pose": "point"`).
+    // Whether the arm is stretched out, pointing, in third person (`"pose": "point"`).
     points: bool,
 }
 
-// O clarao do cano: o osso que ele acompanha, o centro (no espaco do modelo, 0 a 16 por lado), o lado do quadrado
-// (na unidade do original: 1.0 = 16 unidades da geometria) e o sprite.
+// Muzzle flash: the bone it follows, its center (model space, 0 to 16 per side), the side of the square
+// (original units: 1.0 = 16 geometry units) and the sprite.
 #[derive(Clone)]
 struct Flash {
     bone: String,
@@ -127,7 +127,7 @@ struct Flash {
     sprite: String,
 }
 
-// O clarao que esta aceso agora: de qual arma, ha quantos ticks, e o giro sorteado.
+// The flash that is lit now: which gun, for how many ticks, and the random roll.
 struct LiveFlash {
     gun: String,
     age: u32,
@@ -136,14 +136,14 @@ struct LiveFlash {
 }
 
 const FLASH_TICKS: u32 = 2;
-// Luz maxima (bloco 15, ceu 15).
+// Full light (block 15, sky 15).
 const FULL_LIGHT: u32 = 0x00F0_00F0;
 
 static LIVE_FLASH: Mutex<Option<LiveFlash>> = Mutex::new(None);
-// Se um clarao ja apareceu de verdade (o sprite existe): so entao a particula de clarao do atirador e escondida.
+// Set once a flash has really been drawn (the sprite exists): only then is the shooter's flash particle hidden.
 static FLASH_WORKS: AtomicBool = AtomicBool::new(false);
 
-// Acende o clarao da arma; `roll` e `mirrored` sao sorteados por quem chama.
+// Lights the gun's flash; `roll` and `mirrored` are picked at random by the caller.
 pub fn flash(gun: &str, roll: f32, mirrored: bool) {
     *LIVE_FLASH.guard() = Some(LiveFlash {
         gun: gun.to_string(),
@@ -167,14 +167,14 @@ pub fn points_arm(gun: &str) -> bool {
     MODELS.read_guard().get(gun).is_some_and(|model| model.points)
 }
 
-// Se o clarao desta arma sai desenhado na mao (o modelo tem `flash` e o desenho ja funcionou).
+// Whether this gun's flash is drawn in the hand (the model has `flash` and drawing has worked).
 pub fn draws_flash(gun: &str) -> bool {
     FLASH_WORKS.load(AtomicOrdering::Relaxed)
         && MODELS.read_guard().get(gun).is_some_and(|model| model.flash.is_some())
 }
 
-// Os quatro cantos (cima-esquerda, baixo-esquerda, baixo-direita, cima-direita) de um quadrado de meio lado `half`
-// em torno de `center`, de frente para +z e girado de `angle` graus.
+// The four corners (top left, bottom left, bottom right, top right) of a square of half side `half`
+// around `center`, facing +z and rolled by `angle` degrees.
 fn flash_corners(center: [f32; 3], half: f32, angle: f32) -> [[f32; 3]; 4] {
     let (sin, cos) = angle.to_radians().sin_cos();
     [[-1.0, 1.0], [-1.0, -1.0], [1.0, -1.0], [1.0, 1.0]].map(|[x, y]: [f32; 2]| {
@@ -200,8 +200,8 @@ fn read_flash(json: &Value) -> Option<Flash> {
     })
 }
 
-// Um quadro-chave de um clipe: o instante (em segundos do clipe), o valor e se a curva ate ele e suave (catmull-rom)
-// ou reta.
+// A keyframe: the time (seconds into the clip), the value, and whether the curve into it is smooth (catmull-rom)
+// or straight.
 #[derive(Clone, Copy)]
 struct Key {
     time: f32,
@@ -209,7 +209,7 @@ struct Key {
     smooth: bool,
 }
 
-// Os quadros-chave de um osso: a rotacao (graus), a posicao e a escala.
+// Keyframes of a bone: rotation (degrees), position and scale.
 #[derive(Clone, Default)]
 struct Tracks {
     rotation: Vec<Key>,
@@ -217,14 +217,14 @@ struct Tracks {
     scale: Vec<Key>,
 }
 
-// Um clipe de animacao: a duracao (segundos) e os quadros-chave de cada osso, com os valores do original.
+// An animation clip: length (seconds) and the keyframes of each bone, with the original values.
 #[derive(Clone)]
 struct Clip {
     length: f32,
     bones: BTreeMap<String, Tracks>,
 }
 
-// O clipe em curso: de qual arma, qual, quando comecou (em ticks do cliente) e a velocidade (1 = como no original).
+// The clip playing: which gun, which clip, when it started (client ticks) and speed (1 = as in the original).
 #[derive(Clone)]
 struct ClipPlay {
     gun: String,
@@ -233,7 +233,7 @@ struct ClipPlay {
     speed: f32,
 }
 
-// A pose de um osso num instante do clipe.
+// The pose of a bone at one moment of the clip.
 #[derive(Clone, Copy)]
 struct BonePose {
     rotation: [f32; 3],
@@ -241,15 +241,15 @@ struct BonePose {
     scale: [f32; 3],
 }
 
-// As animacoes lidas, pela id da arma (`scguns:musket`).
+// Loaded animations, by gun id (`scguns:musket`).
 static SHOTS: RwLock<BTreeMap<String, Shot>> = RwLock::new(BTreeMap::new());
 static AIMS: RwLock<BTreeMap<String, Aim>> = RwLock::new(BTreeMap::new());
 static MODELS: RwLock<BTreeMap<String, Model>> = RwLock::new(BTreeMap::new());
-// Os clipes de cada arma, pela id da arma e depois pelo nome do clipe (`shoot`, `aim_shoot`, `draw`, `reload`).
+// Clips of each gun, by gun id and then clip name (`shoot`, `aim_shoot`, `draw`, `reload`).
 static CLIPS: RwLock<BTreeMap<String, BTreeMap<String, Clip>>> = RwLock::new(BTreeMap::new());
 static CLIP_PLAY: Mutex<Option<ClipPlay>> = Mutex::new(None);
 
-// O coice que esta tocando: qual, quando comecou (em ticks do cliente) e a escala da pose.
+// The kick playing: which one, when it started (client ticks) and the pose scale.
 #[derive(Clone, Copy)]
 struct Playing {
     shot: Shot,
@@ -259,7 +259,7 @@ struct Playing {
 
 static PLAYING: Mutex<Option<Playing>> = Mutex::new(None);
 
-// O quanto da mira ja esta feita (0 a 1) e o instante (em ticks) do ultimo quadro que a conferiu.
+// How far the aim is done (0 to 1) and the time (ticks) of the last frame that checked it.
 struct AimState {
     amount: f32,
     at: f32,
@@ -270,7 +270,7 @@ static AIM_STATE: Mutex<AimState> = Mutex::new(AimState {
     at: -1000.0,
 });
 
-// Os ticks do cliente, para contar o tempo das animacoes.
+// Client ticks, to time the animations.
 static TICKS: AtomicU32 = AtomicU32::new(0);
 
 pub fn tick() {
@@ -278,22 +278,22 @@ pub fn tick() {
     tick_flash();
 }
 
-// Onde o jogo poe o item na mao principal em primeira pessoa, em relacao ao centro da tela: 0,56 bloco para o lado
-// da mao (a direita; a esquerda para quem joga canhoto) e 0,52 para baixo. A mira desfaz isso para a arma terminar
-// onde `position` diz.
+// Where the game puts the main hand item in first person, from the center of the screen: 0.56 block toward the
+// hand's side (right; left for left handed players) and 0.52 down. Aiming undoes this so the gun ends
+// where `position` says.
 const HAND_SIDE: f32 = 0.56;
 const HAND_DOWN: f32 = 0.52;
 
-// Que parte do balanco do andar a mira desfaz (0,75 = a arma balanca 75% menos na tela).
+// How much of the walking bob aiming removes (0.75 = the gun bobs 75% less on screen).
 const BOB_CANCEL: f32 = 0.75;
 
-// O instante atual em ticks, com a fracao do tick que ja passou.
+// The current time in ticks, including the fraction of the tick.
 fn now(partial: f32) -> f32 {
     TICKS.load(AtomicOrdering::Relaxed) as f32 + partial
 }
 
-// A id da primeira arma que as animacoes conhecem e para a qual `matches` diz que sim (a arma e conhecida no cliente
-// pelos arquivos de animacao: `aim/` ou `shot/`).
+// Id of the first gun known to the animations for which `matches` says yes (the client knows a gun
+// by its animation files: `aim/` or `shot/`).
 pub fn find_gun(matches: impl Fn(&str) -> bool) -> Option<String> {
     let aims = AIMS.read_guard();
     let shots = SHOTS.read_guard();
@@ -305,14 +305,14 @@ pub fn find_gun(matches: impl Fn(&str) -> bool) -> Option<String> {
     found
 }
 
-// O quanto o campo de visao fecha ao mirar com a arma.
+// How much the field of view narrows when aiming this gun.
 pub fn zoom(gun: &str) -> f32 {
     AIMS.read_guard()
         .get(gun)
         .map_or(DEFAULT_AIM.zoom, |aim| aim.zoom)
 }
 
-// O recuo da camera da arma a cada tiro: (quanto sobe, desvio maximo para o lado), em graus.
+// Camera recoil of the gun per shot: (how far up, largest sideways drift), in degrees.
 pub fn camera_kick(gun: &str) -> (f32, f32) {
     let shot = SHOTS
         .read_guard()
@@ -322,8 +322,8 @@ pub fn camera_kick(gun: &str) -> (f32, f32) {
     (shot.camera_up, shot.camera_side)
 }
 
-// Comeca o coice da arma (o tiro saiu). `scale` reduz a pose (mirando, por exemplo). Se o modelo da arma tem o clipe
-// de tiro, ele anima o coice e o coice generico nao entra.
+// Starts the gun's kick (the shot happened). `scale` shrinks the pose (when aiming, for example). If the model has a
+// shoot clip, the clip animates the kick and the generic one is skipped.
 pub fn play_shot(gun: &str, scale: f32, aiming: bool) {
     let name = if aiming { "aim_shoot" } else { "shoot" };
     if play_clip(gun, name, None) || play_clip(gun, "shoot", None) {
@@ -341,7 +341,7 @@ pub fn play_shot(gun: &str, scale: f32, aiming: bool) {
     });
 }
 
-// A forma do coice (0 a 1) `ticks` depois do inicio: sobe ao pico rapido e volta devagar.
+// Shape of the kick (0 to 1) `ticks` after it starts: rises fast to the peak and returns slowly.
 fn shot_curve(ticks: f32, rise: f32, fall: f32) -> f32 {
     let (rise, fall) = (rise.max(0.01), fall.max(0.01));
     if ticks <= 0.0 {
@@ -357,9 +357,9 @@ fn shot_curve(ticks: f32, rise: f32, fall: f32) -> f32 {
     }
 }
 
-// Quanto da mira vale agora (0 a 1, com o comeco e o fim amaciados). Avanca pelo tempo que passou desde o ultimo
-// quadro: `enter` ticks para ir a 1 enquanto se mira, `exit` ticks para voltar a 0 depois. Um intervalo longo sem
-// quadros (a arma saiu da mao) recomeca do zero.
+// How much of the aim applies now (0 to 1, eased at both ends). Advances by the time since the last
+// frame: `enter` ticks to reach 1 while aiming, `exit` ticks to return to 0. A long gap without
+// frames (the gun left the hand) starts over.
 fn aim_amount(aim: &Aim, aiming: bool, at: f32) -> f32 {
     let mut state = AIM_STATE.guard();
     let mut elapsed = at - state.at;
@@ -378,8 +378,8 @@ fn aim_amount(aim: &Aim, aiming: bool, at: f32) -> f32 {
     state.amount * state.amount * (3.0 - 2.0 * state.amount)
 }
 
-// O item da outra mao desce da tela enquanto se mira e sobe ao sair da mira, junto com a arma (o mesmo progresso).
-// Chamado a cada quadro para a mao secundaria quando a mao principal tem a arma.
+// The off hand item sinks off screen while aiming and comes back up after, in step with the gun.
+// Called every frame for the off hand while the main hand holds a gun.
 pub fn offhand(gun: &str, translation: &mut [f32; 3]) {
     let aim = AIMS.read_guard().get(gun).copied().unwrap_or(DEFAULT_AIM);
     if aim.offhand_drop <= 0.0 {
@@ -389,10 +389,10 @@ pub fn offhand(gun: &str, translation: &mut [f32; 3]) {
     translation[1] -= aim.offhand_drop * amount * amount * (3.0 - 2.0 * amount);
 }
 
-// A pose de repouso da arma com modelo em ossos: o quanto ela fica deslocada da posicao padrao da mao (`hold` do
-// `aim/<arma>.json`; sem o campo vale o padrao, medido no original). O deslocamento some junto com o progresso da
-// mira, e com a mira cheia a arma termina onde a mira foi calibrada. Chamado a cada quadro depois do `apply`, que
-// e quem avanca a mira. Com a mao esquerda o lado vira.
+// Rest pose of a bone model gun: how far it sits from the game's usual hand position (`hold` in
+// `aim/<gun>.json`; without the field the default applies, measured in the original). The offset fades with the aim
+// progress, so at full aim the gun ends where the aim was calibrated. Called every frame after `apply`, which
+// is what advances the aim. With the left hand the side flips.
 pub fn hold(gun: &str, left_handed: bool) -> [f32; 3] {
     let aim = AIMS.read_guard().get(gun).copied().unwrap_or(DEFAULT_AIM);
     let amount = AIM_STATE.guard().amount;
@@ -405,7 +405,7 @@ pub fn hold(gun: &str, left_handed: bool) -> [f32; 3] {
     ]
 }
 
-// Soma a mira e o coice a pose da mao neste quadro. `partial` e a fracao do tick ja passada.
+// Adds aim and kick to the hand pose of this frame. `partial` is the fraction of the tick.
 pub fn apply(
     gun: &str,
     aiming: bool,
@@ -429,7 +429,7 @@ pub fn apply(
             translation[axis] += offset[axis] * held;
             rotation[axis] += aim.rotation[axis] * held;
         }
-        // O balanco do andar sacode a arma centrada na tela: desfaz uma parte dele enquanto se mira.
+        // The walking bob shakes a centered gun: remove part of it while aiming.
         translation[0] -= BOB_CANCEL * bob[0] * held;
         translation[1] -= BOB_CANCEL * bob[1] * held;
     }
@@ -449,7 +449,7 @@ pub fn apply(
     }
 }
 
-// Uma lista de tres numeros do arquivo; um campo que falta usa o padrao.
+// A list of three numbers from the file; a missing field uses the default.
 fn read_triple(json: &Value, key: &str, default: [f32; 3]) -> [f32; 3] {
     let Some(list) = json.get(key).and_then(Value::as_array) else {
         return default;
@@ -492,8 +492,8 @@ fn read_aim(json: &Value) -> Aim {
     }
 }
 
-// Comeca um clipe da arma. `ticks` e a duracao que ele deve ter (a recarga, por exemplo, dura o que a arma leva para
-// recarregar); sem ele toca na velocidade do original. Devolve se a arma tem o clipe.
+// Starts a clip of the gun. `ticks` is how long it must last (a reload lasts as long as the gun takes to
+// reload); without it, the original speed is used. Returns whether the gun has the clip.
 pub fn play_clip(gun: &str, name: &str, ticks: Option<f32>) -> bool {
     let clips = CLIPS.read_guard();
     let Some(clip) = clips.get(gun).and_then(|clips| clips.get(name)) else {
@@ -512,7 +512,7 @@ pub fn play_clip(gun: &str, name: &str, ticks: Option<f32>) -> bool {
     true
 }
 
-// Interpolacao catmull-rom entre o quadro `i` e o seguinte.
+// Catmull-rom interpolation between frame `i` and the next.
 fn catmull(keys: &[Key], i: usize, u: f32) -> [f32; 3] {
     let p0 = keys[i.saturating_sub(1)].value;
     let p1 = keys[i].value;
@@ -529,7 +529,7 @@ fn catmull(keys: &[Key], i: usize, u: f32) -> [f32; 3] {
     out
 }
 
-// O valor de uma lista de quadros-chave no instante `time`: antes do primeiro e depois do ultimo fica parado.
+// Value of a keyframe list at `time`: it holds still before the first and after the last.
 fn sample(keys: &[Key], time: f32, default: [f32; 3]) -> [f32; 3] {
     let (Some(first), Some(last)) = (keys.first(), keys.last()) else {
         return default;
@@ -556,14 +556,14 @@ fn sample(keys: &[Key], time: f32, default: [f32; 3]) -> [f32; 3] {
     }
 }
 
-// As poses dos ossos no clipe em curso, por nome do osso (vazio se nao ha clipe desta arma tocando).
+// Bone poses of the clip playing, by bone name (empty when no clip of this gun is playing).
 fn current_poses(gun: &str, partial: f32) -> BTreeMap<String, BonePose> {
     let mut poses = BTreeMap::new();
     let clips = CLIPS.read_guard();
     let Some(clips) = clips.get(gun) else {
         return poses;
     };
-    // O clipe `idle` e o repouso (os bracos); o clipe que estiver tocando passa por cima.
+    // The `idle` clip is the rest pose (the arms); the clip being played overrides it.
     if let Some(idle) = clips.get("idle") {
         add_poses(&mut poses, idle, 0.0);
     }
@@ -576,7 +576,7 @@ fn current_poses(gun: &str, partial: f32) -> BTreeMap<String, BonePose> {
         return poses;
     };
     if seconds >= clip.length {
-        // O clipe acabou: o osso volta ao repouso.
+        // The clip ended: the bone returns to rest.
         *CLIP_PLAY.guard() = None;
         return poses;
     }
@@ -597,7 +597,7 @@ fn add_poses(poses: &mut BTreeMap<String, BonePose>, clip: &Clip, seconds: f32) 
     }
 }
 
-// Le uma lista de quadros-chave: cada um e `[tempo, x, y, z, 1 se a curva e suave]`.
+// Reads a keyframe list: each one is `[time, x, y, z, 1 if the curve is smooth]`.
 fn read_keys(value: Option<&Value>) -> Vec<Key> {
     let Some(list) = value.and_then(Value::as_array) else {
         return Vec::new();
@@ -621,7 +621,7 @@ fn read_keys(value: Option<&Value>) -> Vec<Key> {
         .collect()
 }
 
-// Le os clipes de uma arma (`clips`: nome, `length` e `bones` com `rotation`, `position` e `scale`).
+// Reads the clips of a gun (`clips`: name, `length` and `bones` with `rotation`, `position` and `scale`).
 fn read_clips(json: &Value) -> BTreeMap<String, Clip> {
     let mut clips = BTreeMap::new();
     let Some(object) = json.get("clips").and_then(Value::as_object) else {
@@ -651,7 +651,7 @@ fn read_clips(json: &Value) -> BTreeMap<String, Clip> {
     clips
 }
 
-// Le uma caixa (um elemento de modelo de item).
+// Reads a box (one element of an item model).
 fn read_cube(element: &Value) -> Cube {
     let turn = element.get("rotation").and_then(|turn| {
         let axis = match turn.get("axis")?.as_str()? {
@@ -696,8 +696,8 @@ fn read_cube(element: &Value) -> Cube {
     }
 }
 
-// Le o modelo de uma arma: a escala na mao direita em primeira pessoa, a textura e os ossos (`bones`, cada um com
-// `name`, `parent`, `pivot` e `cubes`). Um JSON de modelo de item comum (`elements`) vira um osso so.
+// Reads a gun model: the right hand first person scale, the texture and the bones (`bones`, each with
+// `name`, `parent`, `pivot` and `cubes`). A plain item model JSON (`elements`) becomes a single bone.
 fn read_model(json: &Value) -> Option<Model> {
     let scale = json
         .get("display")
@@ -786,16 +786,16 @@ fn read_model(json: &Value) -> Option<Model> {
     })
 }
 
-// Se a arma tem um modelo para desenhar a mao com caixas (um arquivo em `model/`).
+// Whether the gun has a model to draw with boxes (a file in `model/`).
 pub fn has_model(gun: &str) -> bool {
     MODELS.read_guard().contains_key(gun)
 }
 
-// Desenha a arma em primeira pessoa com caixas, no lugar do desenho do jogo. `translation` e `rotation` sao a pose da
-// mira e do coice (de `apply`), `side` e 1 para a mao principal direita e -1 para a esquerda e `equip` e o quanto o
-// item esta descendo na troca. A pilha de pose de `draw` comeca no espaco da mao, sem a pose do jogo nem o lugar dele
-// para o item, entao refazemos aqui o que o jogo faz: a pose, o lugar da mao (0,56 de lado, 0,52 para baixo, 0,72 a
-// frente), a escala da exibicao e o centro do modelo. Devolve se alguma caixa foi desenhada.
+// Draws the first person gun with boxes instead of the game's drawing. `translation` and `rotation` are the aim
+// and kick pose (from `apply`), `side` is 1 for a right main hand and -1 for a left one, and `equip` is how far the
+// item is lowered while switching. The pose stack of `draw` starts in hand space, without the game's pose or item
+// placement, so this repeats what the game does: the pose, the hand position (0.56 aside, 0.52 down, 0.72
+// forward), the display scale and the model center. Returns whether any box was drawn.
 pub fn draw_model(
     draw: &mut dyn BlockEntityDrawContext,
     gun: &str,
@@ -832,10 +832,10 @@ pub fn draw_model(
             }
         }
     }
-    // O clarao vai por ultimo: a luz maxima dele vale para tudo que for desenhado depois.
+    // The flash goes last: its full light applies to everything drawn after it.
     if let Some(flash) = &model.flash {
         if let Some(live) = LIVE_FLASH.guard().as_ref().filter(|live| live.gun == gun) {
-            // Cresce de metade ate o tamanho inteiro enquanto dura.
+            // Grows from half to full size while it lasts.
             let grow = 0.5 + 0.5 * ((live.age as f32 + partial) / FLASH_TICKS as f32).clamp(0.0, 1.0);
             for &root in &model.roots {
                 at_bone(draw, model, &poses, root, &flash.bone, &mut |draw, _| {
@@ -848,7 +848,7 @@ pub fn draw_model(
     drew
 }
 
-// Empilha a pose de um osso (o deslocamento e o giro do clipe em torno do pivo); quem chama desempilha.
+// Pushes a bone's pose (the clip's offset and rotation around the pivot); the caller pops it.
 fn push_bone(
     draw: &mut dyn BlockEntityDrawContext,
     model: &Model,
@@ -884,7 +884,7 @@ fn push_bone(
     draw.translate([-pivot[0], -pivot[1], -pivot[2]]);
 }
 
-// Desce pela arvore ate o osso `name`, empilhando as mesmas poses do desenho, e chama `action` nele.
+// Walks down the tree to the bone `name`, pushing the same poses used to draw, and runs `action` on it.
 fn at_bone(
     draw: &mut dyn BlockEntityDrawContext,
     model: &Model,
@@ -924,11 +924,11 @@ fn draw_flash(
     }
 }
 
-// Os numeros do original para cada braco do jogador: a escala e o deslocamento (em blocos) aplicados antes dele.
+// The original's numbers for each player arm: scale and offset (blocks) applied before it.
 const RIGHT_ARM: ([f32; 3], [f32; 3]) = ([0.66, 0.78, 0.66], [0.25, -0.1, 0.1625]);
 const LEFT_ARM: ([f32; 3], [f32; 3]) = ([0.66, 0.79, 0.66], [-0.25, -0.1, 0.1625]);
 
-// O braco e a manga do jogador no osso `bone`, cujo pivo na geometria original e `pivot` (em unidades dela).
+// Player arm and sleeve at bone `bone`, whose pivot in the original geometry is `pivot` (its units).
 fn draw_arm(
     draw: &mut dyn BlockEntityDrawContext,
     model: &Model,
@@ -947,7 +947,7 @@ fn draw_arm(
         scale[axis] * (pivot[axis] + shift[axis]) - pivot[axis]
     }));
     draw.scale(scale);
-    // A caixa do braco do jogador, em texels, como no modelo do jogo.
+    // The player arm box, in texels, as in the game's model.
     let width = if slim { 3.0 } else { 4.0 };
     let x = if left {
         -1.0
@@ -969,8 +969,8 @@ fn draw_arm(
     draw.pop();
 }
 
-// As seis faces de uma caixa de entidade (posicao e tamanho em texels, `texture` o canto dela na skin de 64x64): os
-// cantos em blocos, na ordem de `quad`, e o UV (16 por lado), como o `ModelPart.Cube` do jogo monta.
+// The six faces of an entity box (position and size in texels, `texture` its corner on the 64x64 skin): corners
+// in blocks, in `quad` order, and UV (16 per side), built the way the game's `ModelPart.Cube` does it.
 fn arm_faces(
     from: [f32; 3],
     size: [f32; 3],
@@ -1001,14 +1001,14 @@ fn arm_faces(
         ([g, b, c, i], [u2, v1, u4, v2]),
         ([f, g, i, j], [u4, v1, u5, v2]),
     ]
-    // O jogo da o canto de cima a direita ao primeiro vertice; `quad` comeca no de cima a esquerda.
+    // The game gives the first vertex the top right corner; `quad` starts at the top left.
     .map(|([p, q, r, s], uv)| ([q, r, s, p], uv.map(|value| value / 4.0)))
 }
 
-// Desenha um osso e os filhos dele. Com a pose de um clipe, o osso se desloca e gira em torno do pivo dele (e escala),
-// e leva os filhos junto. Os valores do clipe estao na convencao do original: a posicao fica na unidade da geometria
-// e com o eixo X espelhado em relacao ao modelo, e a rotacao usa os sinais `rotation_signs` do modelo (o original
-// inverte X e Y); a ordem e Z, Y, X.
+// Draws a bone and its children. With a clip pose the bone moves and turns around its pivot (and scales),
+// carrying the children. Clip values follow the original's convention: position in geometry units with the
+// X axis mirrored from the model, rotation uses the model's `rotation_signs` (the original
+// inverts X and Y); the order is Z, Y, X.
 fn draw_bone(
     draw: &mut dyn BlockEntityDrawContext,
     model: &Model,
@@ -1044,7 +1044,7 @@ fn draw_bone(
     drew
 }
 
-// O leitor da pasta, registrado no lib.rs: le as animacoes a cada recarga dos recursos.
+// Folder reader, registered in lib.rs: loads the animations on every resource reload.
 struct Listener;
 
 impl ClientReloadListener for Listener {
@@ -1073,7 +1073,7 @@ impl ClientReloadListener for Listener {
             } else {
                 continue;
             };
-            // Um arquivo que nao le fica de fora, e o resto segue.
+            // A file that fails to read is left out; the rest goes on.
             let Some(json) = context
                 .read(id)
                 .and_then(|bytes| serde_json::from_slice::<Value>(bytes).ok())

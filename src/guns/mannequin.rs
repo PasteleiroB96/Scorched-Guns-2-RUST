@@ -5,7 +5,7 @@ use super::*;
 use std::collections::BTreeMap;
 
 pub(super) const KIND: &str = "minecraft:mannequin";
-// O tempo entre o clique e o primeiro tiro, para dar para erguer o escudo.
+// Time between the click and the first shot, enough to raise a shield.
 const AIM_TICKS: i32 = 30;
 const RANGE: f64 = 48.0;
 
@@ -14,11 +14,11 @@ struct State {
     wait: i32,
     rounds: u8,
     repeat: bool,
-    // Onde o alvo estava no tick anterior, para antecipar quem corre.
+    // Where the target was on the previous tick, to lead someone running.
     last: Option<[f64; 3]>,
 }
 
-// Os manequins mandados atirar, pelo numero da entidade.
+// Mannequins told to shoot, by entity number.
 static ACTIVE: Mutex<BTreeMap<u32, State>> = Mutex::new(BTreeMap::new());
 
 pub fn click(host: &mut dyn ServerHost, event: &mut EntityInteractSpecificEvent<'_>) -> Flow {
@@ -39,7 +39,7 @@ pub fn click(host: &mut dyn ServerHost, event: &mut EntityInteractSpecificEvent<
         == Some(true);
     let mut active = ACTIVE.guard();
     match active.get(&id).copied() {
-        // O mesmo clique chega uma vez por mao.
+        // The same click arrives once per hand.
         Some(state) if state.wait >= AIM_TICKS - 2 => {}
         Some(state) if state.repeat && sneaking => {
             active.remove(&id);
@@ -64,7 +64,7 @@ fn held_gun(host: &mut dyn ServerHost, entity: EntityRef) -> Option<Arc<Gun>> {
     gun_for(host, &held)
 }
 
-// Um manequim de mao vazia ao lado de uma arma caida a pega. Chamado pelo tick do item: o dele e certo.
+// An empty handed mannequin next to a dropped gun picks it up. Called from the item's tick, which surely fires.
 pub(super) fn offer(host: &mut dyn ServerHost, item: EntityRef, dimension: &str) {
     let Some(dropped) = host.item_entity(item) else {
         return;
@@ -94,7 +94,7 @@ pub(super) fn offer(host: &mut dyn ServerHost, item: EntityRef, dimension: &str)
     }
 }
 
-// O jogador mais proximo, em qualquer modo de jogo menos espectador.
+// The nearest player, in any game mode except spectator.
 fn nearest(host: &mut dyn ServerHost, from: EntityRef) -> Option<PlayerRef> {
     let at = from.position(host)?;
     let level = from.level(host)?;
@@ -125,7 +125,7 @@ pub fn tick(host: &mut dyn ServerHost) {
     ACTIVE.guard().extend(active);
 }
 
-// Um tick de um manequim: mira no jogador e atira quando a espera acaba. Devolve se continua.
+// One mannequin tick: aim at the player and shoot when the wait ends. Returns whether it goes on.
 fn step(host: &mut dyn ServerHost, id: u32, state: &mut State) -> bool {
     let Some(entity) = host.entity(id) else {
         return false;
@@ -145,13 +145,13 @@ fn step(host: &mut dyn ServerHost, id: u32, state: &mut State) -> bool {
         return false;
     };
     let center = [feet[0], (feet[1] + head[1]) / 2.0, feet[2]];
-    // Mira impecavel: onde o alvo estara quando a bala chegar.
+    // Flawless aim: where the target will be when the bullet arrives.
     let flight = distance(eye, center) / gun.speed.max(0.1);
     let previous = state.last.replace(center).unwrap_or(center);
     let ahead: [f64; 3] = std::array::from_fn(|axis| {
         center[axis] + (center[axis] - previous[axis]).clamp(-1.0, 1.0) * flight
     });
-    // As balas saem um pouco abaixo dos olhos.
+    // Bullets leave slightly below the eyes.
     let aim = normalize([
         ahead[0] - eye[0],
         ahead[1] - (eye[1] - 0.1),

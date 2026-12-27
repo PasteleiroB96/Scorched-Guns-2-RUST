@@ -9,18 +9,18 @@ use crate::locks::MutexExt;
 const MOD_ID: &str = "scguns";
 const PAPER: &str = "scguns:gui/blueprint";
 const CHECK: &str = "scguns:gui/blueprint_check";
-// A parte da imagem que tem a folha (o resto e transparente).
+// The part of the image that holds the sheet (the rest is transparent).
 const PAPER_SRC: [f32; 4] = [16.0, 3.0, 155.0, 177.0];
-// O visto na imagem blueprint_check.png (que e o recorte da folha, com a origem em (16, 3) do blueprint.png).
+// The check mark in blueprint_check.png (the sheet cut-out, with its origin at (16, 3) of blueprint.png).
 const CHECK_SRC: [f32; 4] = [13.0, 144.0, 34.0, 26.0];
 const WINDOW_WIDTH: f32 = 192.0;
-// Do topo da folha ao fim do ultimo botao.
+// From the top of the sheet to the bottom of the last button.
 const ASSEMBLY_HEIGHT: f32 = 235.0;
 const RESULT_AT: usize = 10;
 const BLUEPRINT_AT: usize = 11;
 const TEXT_COLOR: u32 = 0xFF1A2760;
 const DESCRIPTION_WIDTH: f32 = 139.0;
-// A descricao para acima do visto e dos botoes: 6 linhas de 9 pixels.
+// The description stops above the check mark and buttons: 6 lines of 9 pixels.
 const DESCRIPTION_LINES: usize = 6;
 
 #[derive(Clone, Copy)]
@@ -33,7 +33,7 @@ struct Layout {
 }
 
 impl Layout {
-    // Folha e botoes centralizados na tela.
+    // Sheet and buttons centered on screen.
     fn new(width: f32, height: f32) -> Self {
         let ox = ((width - WINDOW_WIDTH) / 2.0).floor();
         let oy = (((height - ASSEMBLY_HEIGHT) / 2.0).floor() - 3.0).max(0.0);
@@ -49,11 +49,11 @@ impl Layout {
 }
 
 struct State {
-    // A pagina (receita) que a tela mostra.
+    // The page (recipe) the screen shows.
     page: usize,
-    // A pagina da receita que o Projeto guarda, se houver.
+    // The page of the recipe the blueprint holds, if any.
     set: Option<usize>,
-    // Pedidos que o relogio do cliente cumpre, porque os hooks de tela nao podem escrever.
+    // Requests carried out by the client tick, because screen hooks cannot write.
     send: Option<usize>,
     close: bool,
     layout: Option<Layout>,
@@ -67,7 +67,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     layout: None,
 });
 
-// A mensagem que leva ao servidor a receita escolhida.
+// The message that takes the chosen recipe to the server.
 static SET_RECIPE: Mutex<Option<ToServer<VarInt>>> = Mutex::new(None);
 
 pub fn keep(token: ToServer<VarInt>) {
@@ -95,12 +95,12 @@ fn tr(host: &dyn ClientHost, key: &str) -> String {
     host.translate(key).unwrap_or_else(|| key.to_string())
 }
 
-// O som de virar a pagina do livro do Minecraft, so para este jogador (som de interface do cliente).
+// Minecraft's book page sound, for this player only (client interface sound).
 fn page_turn(host: &dyn ClientHost) {
     let _ = host.play_local_sound(&SoundPlay::ui("minecraft:item.book.page_turn"), 0);
 }
 
-// Abre a tela na pagina da receita que o Projeto ja guarda (ou na primeira).
+// Opens the screen at the page of the recipe the blueprint already holds (or the first).
 pub fn open(host: &mut dyn ClientHost, page: usize, set: Option<usize>) {
     {
         let mut state = STATE.guard();
@@ -158,7 +158,7 @@ pub fn draw(host: &dyn ClientHost, event: &mut ScreenRenderPostEvent<'_>) {
         event.draw.fill([ox + 16.0, oy + 3.0, 155.0, 177.0], 0xFFB2DFFF);
     }
 
-    // A grade de ingredientes, o blueprint e o resultado.
+    // The ingredient grid, the blueprint and the result.
     for (i, need) in def.needs.iter().enumerate() {
         if let Some(id) = need {
             icon(
@@ -188,7 +188,7 @@ pub fn draw(host: &dyn ClientHost, event: &mut ScreenRenderPostEvent<'_>) {
         def.count,
     );
 
-    // O nome da arma (acima da linha da folha) e a descricao, quebrada em linhas.
+    // The gun name (above the line on the sheet) and the description, wrapped in lines.
     let (name, description) = info(host, def.result);
     event
         .draw
@@ -219,7 +219,7 @@ pub fn draw(host: &dyn ClientHost, event: &mut ScreenRenderPostEvent<'_>) {
         event.draw.text(&line, [ox + 21.0, y], TEXT_COLOR, false);
     }
 
-    // O visto verde, quando a receita desta pagina e a que o Projeto guarda.
+    // The green check, when this page's recipe is the one the blueprint holds.
     if selected {
         let _ = event.draw.sprite(
             CHECK,
@@ -234,7 +234,7 @@ pub fn draw(host: &dyn ClientHost, event: &mut ScreenRenderPostEvent<'_>) {
         );
     }
 
-    // Os botoes. Com a receita ja definida, o botao de baixo fica apagado.
+    // The buttons. With the recipe already set, the lower button is greyed out.
     let set_label = tr(
         host,
         if selected {
@@ -258,7 +258,7 @@ pub fn draw(host: &dyn ClientHost, event: &mut ScreenRenderPostEvent<'_>) {
     }
 }
 
-// Um clique na tela: pagina anterior, proxima, Definir receita ou Concluido. Todo clique e consumido.
+// A click on the screen: previous page, next, Set recipe or Done. Every click is consumed.
 pub fn pressed(host: &dyn ClientHost, event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
     if host.mod_screen() != Some(MOD_ID) {
         return Flow::Continue;
@@ -288,8 +288,8 @@ pub fn pressed(host: &dyn ClientHost, event: &mut ScreenMouseButtonPressedPreEve
     Flow::Cancel
 }
 
-// Os hooks de tela so recebem o cliente sem permissao de escrita, entao o envio ao servidor e o
-// "Concluido" acontecem aqui, no relogio do cliente.
+// Screen hooks only get a read-only client, so sending to the server and
+// "Done" happen here, on the client tick.
 pub fn tick(host: &mut dyn ClientHost) {
     let (close, send) = {
         let mut state = STATE.guard();

@@ -18,6 +18,8 @@ const FULL_SPEED: f64 = 0.2;
 // Degrees of gun sway for one block per tick of vertical speed, and the most it changes in a tick.
 const SWAY: f32 = 18.0;
 const SWAY_STEP: f32 = 10.0;
+// Vertical speed of a player standing still (gravity, after drag).
+const RESTING_FALL: f64 = -0.0784;
 
 // (previous tick, this tick), so frames in between are smooth.
 static ROLL: Mutex<(f32, f32)> = Mutex::new((0.0, 0.0));
@@ -37,7 +39,8 @@ pub fn client_tick(host: &mut dyn ClientHost) {
             if holding || host.setting_choice(TILT_SETTING) == Some(1) {
                 side = (left / FULL_SPEED).clamp(-1.0, 1.0) as f32;
             }
-            if holding && entity.on_ground(host) == Some(false) {
+            // Read from the speed alone: standing on the ground it stays at the resting pull of gravity.
+            if holding && (velocity[1] - RESTING_FALL).abs() > 0.03 {
                 let level = 1.0 - (f64::from(camera.pitch).abs() / 90.0).min(1.0);
                 let aim = if guns::is_aiming(host) { 0.2 } else { 1.0 };
                 drop = (velocity[1].clamp(-1.0, 1.0) * level) as f32 * SWAY * aim;

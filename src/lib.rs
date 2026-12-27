@@ -41,7 +41,7 @@ impl Hooks for ScGuns {
         self.recipes.clear();
     }
 
-    // A tela propria do Projeto Antigo: desenho, cliques e o fechamento do "Concluido".
+    // The Antique Blueprint's own screen: drawing, clicks and closing on "Done".
     fn screen_render_post(&self, host: &dyn ClientHost, event: &mut ScreenRenderPostEvent<'_>) {
         blueprint_screen::draw(host, event);
     }
@@ -54,7 +54,7 @@ impl Hooks for ScGuns {
         blueprint_screen::pressed(host, event)
     }
 
-    // O clique esquerdo: com uma arma na mao nao ataca, e pede o tiro.
+    // Left click: with a gun in hand it does not attack, it asks for the shot.
     fn interaction_key_mapping_triggered(
         &self,
         host: &mut dyn ClientHost,
@@ -63,7 +63,7 @@ impl Hooks for ScGuns {
         guns::attack_key(host, event)
     }
 
-    // Le os dados das armas (data/*/guns) a cada recarga dos dados do mundo.
+    // Loads gun data (data/*/guns) on every world data reload.
     fn add_server_reload_listeners(
         &self,
         _: &dyn Host,
@@ -72,7 +72,7 @@ impl Hooks for ScGuns {
         guns::register(event);
     }
 
-    // Le as animacoes das armas (assets/*/gun_animations) a cada recarga dos recursos.
+    // Loads gun animations (assets/*/gun_animations) on every resource reload.
     fn add_client_reload_listeners(
         &self,
         _: &dyn ClientHost,
@@ -81,20 +81,20 @@ impl Hooks for ScGuns {
         animation::register(event);
     }
 
-    // A arma na mao em primeira pessoa: o coice do tiro.
+    // The gun in hand in first person: the shot's kick.
     fn render_hand(&self, host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) -> Flow {
         // The gun tips while jumping or falling (feel.rs); the pose is restored afterwards.
         let sway = feel::gun_sway(event.render.partial);
         event.draw.push();
         if guns::holds_gun(host) && sway.abs() > 0.01 {
-            event.draw.rotate_about([1.0, 0.0, 0.0], sway, [0.4, -0.4, -0.7]);
+            event.draw.rotate_about([1.0, 0.0, 0.0], sway, [0.4, -0.4, 0.0]);
         }
         let flow = guns::render_hand(host, event);
         event.draw.pop();
         flow
     }
 
-    // Em primeira pessoa o clarao do atirador e desenhado na arma; a particula dele some.
+    // In first person the shooter's flash is drawn on the gun; its particle disappears.
     fn client_particle_added(
         &self,
         _: &dyn LoopContext,
@@ -103,17 +103,17 @@ impl Hooks for ScGuns {
         guns::particle_added(event)
     }
 
-    // A mira (botao direito segurado com uma arma): fecha o campo de visao.
+    // Aiming (right button held with a gun): narrows the field of view.
     fn compute_fov_modifier(&self, host: &dyn ClientHost, event: &mut ComputeFovModifierEvent<'_>) {
         guns::compute_fov_modifier(host, event);
     }
 
-    // As balas voam no tick do servidor.
+    // Bullets fly on the server tick.
     fn server_tick(&self, host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
         guns::server_tick(host, event);
     }
 
-    // O clique no Manequim, para testar as armas.
+    // Clicking the Mannequin, to test the guns.
     fn entity_interact_specific(
         &self,
         host: &mut dyn ServerHost,
@@ -122,8 +122,8 @@ impl Hooks for ScGuns {
         guns::mannequin::click(host, event)
     }
 
-    // Os mobs que pegam armas do chao e atiram com elas.
-    // Sem isto o jogo nao avisa o tick de nenhuma entidade.
+    // Mobs that pick up guns from the ground and shoot them.
+    // Without this the game reports no entity tick.
     fn entity_tick_listened(&self, _: &mut dyn ServerHost, event: &mut EntityTickListenedEvent) {
         event.listened = true;
     }
@@ -136,7 +136,7 @@ impl Hooks for ScGuns {
         guns::mobs::death(host, event)
     }
 
-    // A pose de apontar das armas curtas.
+    // Pointing pose of the short guns.
     fn get_arm_pose(&self, host: &dyn ClientHost, event: &mut GetArmPoseEvent<'_>) -> Option<ArmPose> {
         poses::choose(host, event)
     }
@@ -188,7 +188,7 @@ impl Hooks for ScGuns {
         guns::hud::render(host, event);
     }
 
-    // O rastro das balas e as marcas de tiro.
+    // Bullet tracers and bullet holes.
     fn render_level_stage(&self, _: &dyn ClientHost, event: &mut RenderLevelStageEvent<'_>) {
         bullets::render(event);
     }
@@ -200,7 +200,7 @@ impl Hooks for ScGuns {
     }
 
     fn register(&self, registrar: &mut dyn Registrar, _: &RegistrationContext) {
-        // As chaves das particulas do tiro: o jogo so as resolve aqui, no registro.
+        // Shot particle keys: the game only resolves them here, at registration.
         guns::register_particles(registrar);
         poses::register(registrar);
         let _ = registrar.register_setting(SettingSpec::choice(
@@ -213,8 +213,8 @@ impl Hooks for ScGuns {
             SettingSpec::toggle(guns::DELAY_METER, "Delay meter", false)
                 .tooltip("Shows, after each shot, how long the server took to answer"),
         );
-        // A mensagem do botao "Definir receita" da tela do Projeto Antigo (cliente para servidor).
-        // E a do clique esquerdo com uma arma, que pede o tiro ao servidor.
+        // Message of the "Set recipe" button of the Antique Blueprint screen (client to server).
+        // And the one of the left click with a gun, asking the server for a shot.
         {
             let mut payloads = registrar.payload_handlers();
             let mut view = payloads.registrar("1");
@@ -269,7 +269,7 @@ impl Hooks for ScGuns {
             );
             guns::hud::keep(hud_ask, hud);
         }
-        // A tecla de recarregar (R), que o jogador troca em Controles.
+        // Reload key (R), rebindable in Controls.
         registrar.register_key_mapping(
             KeyRegistration::new("reload", "key.keyboard.r").label("key.scguns.reload"),
         );

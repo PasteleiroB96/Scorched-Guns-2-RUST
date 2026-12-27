@@ -26,60 +26,60 @@ use crate::locks::{MutexExt, RwLockExt};
 use crate::particles::{muzzle_point, GunParticles, KNOWN};
 use crate::sounds::{due, GunSounds};
 
-// Os dados de uma arma, lidos de `data/<namespace>/guns/<arma>.json` a cada recarga dos dados do mundo (um datapack
-// ou add-on acrescenta ou troca uma arma com um arquivo). O nome do arquivo e a id do item da arma: `musket.json` em
-// `data/scguns/guns/` vale para o item `scguns:musket`. Todo campo e opcional (usa o padrao). O que so o cliente
-// usa fica nos arquivos de animacao (`assets/.../gun_animations`): o zoom, o recuo da camera e as poses.
+// Data of a gun, read from `data/<namespace>/guns/<gun>.json` on every world data reload (a datapack
+// or add-on adds or replaces a gun with one file). The file name is the gun's item id: `musket.json` in
+// `data/scguns/guns/` applies to `scguns:musket`. Every field is optional (defaults apply). Client-only values
+// live in the animation files (`assets/.../gun_animations`): zoom, camera recoil and poses.
 struct Gun {
-    // A id da arma: a do item e a do arquivo.
+    // Gun id: that of the item and of the file.
     id: String,
-    // A unica municao aceita (campo `ammo`); sem ela valem as que cabem no `type`.
+    // The only ammo accepted (`ammo` field); without it, every ammo that fits the `type`.
     ammo: Option<String>,
     kind: Option<String>,
-    // O dano total do tiro (dividido entre as pelotas).
+    // Total damage of the shot (split between pellets).
     damage: f64,
-    // A durabilidade gasta por tiro. O total de cada arma fica no JSON do item (minecraft:max_damage).
+    // Durability spent per shot. Each gun's total is in the item JSON (minecraft:max_damage).
     wear: i32,
-    // O intervalo entre tiros do mesmo carregador (rate), quantos tiros ele leva (magazine) e o tempo da recarga
-    // (reload), tudo em ticks.
+    // Interval between shots of one magazine (rate), how many shots it holds (magazine) and reload time
+    // (reload), all in ticks.
     rate: i32,
     magazine: u8,
     reload: i32,
-    // Quantas balas saem por tiro (as pelotas) e a dispersao delas, em graus.
+    // Bullets per shot (pellets) and their spread, in degrees.
     pellets: u8,
     spread: f64,
-    // A velocidade inicial da bala em blocos por tick e quantos ticks ela dura.
+    // Initial bullet speed in blocks per tick and how many ticks it lasts.
     speed: f64,
     life: u32,
-    // Quanto a bala cai, em blocos por tick a cada tick (0: voa reto, como no original).
+    // How much the bullet drops, blocks per tick each tick (0: flies straight, as in the original).
     gravity: f64,
-    // Arma pesada: quebra tambem os blocos da tag scguns:bullet_heavy_only.
+    // Heavy gun: also breaks the blocks of the tag scguns:bullet_heavy_only.
     heavy: bool,
     // Ticks in hand before the first shot, targets a bullet goes through, and recoil factor when crouching still.
     draw: i32,
     pierce: u8,
     steady: f64,
-    // Contra um escudo: a durabilidade que um tiro gasta e a chance (0 a 1) de po-lo em recarga, como o machado.
+    // Against a shield: durability a shot costs and chance (0 to 1) of disabling it, like an axe.
     shield_wear: i32,
     shield_disable: f64,
-    // A queda do dano com a distancia ate onde atirou: ate `falloff_start` blocos o dano e inteiro, dai cai em curva
-    // ate `falloff_end` blocos e ali fica com `falloff_min` do dano.
+    // Damage falloff over distance from the shooter: full up to `falloff_start` blocks, then curves down
+    // until `falloff_end` blocks, where it stays at `falloff_min` of the damage.
     falloff_start: f64,
     falloff_end: f64,
     falloff_min: f64,
-    // Os sons da arma (o bloco `sounds` do arquivo): o do tiro, os da recarga e os que tocam depois do tiro.
+    // Gun sounds (the file's `sounds` block): shot, reload and after-shot ones.
     sounds: GunSounds,
-    // As particulas do tiro (clarao e fumaca) e o ajuste do ponto do cano de onde elas saem.
+    // Shot particles (flash and smoke) and the muzzle point adjustment they come from.
     particles: GunParticles,
 }
 
-// A municao de uma arma sem o campo `ammo`.
+// Ammo of a gun without the `ammo` field.
 const DEFAULT_AMMO: &str = "scguns:powder_and_ball";
 
-// As armas lidas dos dados, pela id (`scguns:musket`).
+// Guns read from data, by id (`scguns:musket`).
 static GUNS: RwLock<BTreeMap<String, Arc<Gun>>> = RwLock::new(BTreeMap::new());
 
-// Monta uma arma do arquivo; um campo que falta ou nao serve usa o padrao (sem queda de dano, 1 tiro, 1 pelota).
+// Builds a gun from the file; a missing or unusable field takes the default (no falloff, 1 shot, 1 pellet).
 fn read_gun(id: &str, json: &Value) -> Gun {
     let number = |key: &str, default: f64| json.get(key).and_then(Value::as_f64).unwrap_or(default);
     let fall = |key: &str, default: f64| {
@@ -117,7 +117,7 @@ fn read_gun(id: &str, json: &Value) -> Gun {
     }
 }
 
-// O leitor da pasta `data/*/guns`, registrado no lib.rs: le as armas a cada recarga dos dados.
+// Reader of the `data/*/guns` folder, registered in lib.rs: loads the guns on every data reload.
 struct Listener;
 
 impl ServerReloadListener for Listener {
@@ -127,7 +127,7 @@ impl ServerReloadListener for Listener {
     ) -> Result<Box<dyn ReloadApply>, ReloadResourceError> {
         let mut guns = BTreeMap::new();
         for id in context.list() {
-            // Um arquivo que nao le fica de fora, e o resto segue.
+            // A file that fails to read is left out; the rest goes on.
             let Some(json) = context
                 .read(id)
                 .and_then(|bytes| serde_json::from_slice::<Value>(bytes).ok())
@@ -154,20 +154,20 @@ pub fn register(event: &mut AddServerReloadListenersEvent<'_>) {
     }
 }
 
-// O maximo de balas por tiro, por seguranca.
+// Maximum bullets per shot, for safety.
 const MAX_PELLETS: u8 = 32;
 
-// Mirando, a dispersao das pelotas fica esta parte do que seria.
+// While aiming, pellet spread is this fraction of the normal one.
 const AIM_SPREAD: f64 = 0.5;
-// A que distancia dos olhos ficam as particulas do tiro, antes do `muzzle` da arma.
+// Distance from the eyes of the shot particles, before the gun's `muzzle`.
 const MUZZLE: f64 = 0.8;
 
-// A bala quebra blocos com dureza ate este valor (tocha 0, vidro 0,3, trilho 0,7), menos os da tag
-// scguns:bullet_unbreakable (terra, areia, folhas, plantas...). Blocos que a bala atravessa, como tochas e
-// trilhos, so sao pegos porque o servidor confere o caminho dela a cada tick.
+// Bullets break blocks with hardness up to this value (torch 0, glass 0.3, rail 0.7), except those in the tag
+// scguns:bullet_unbreakable (dirt, sand, leaves, plants...). Blocks a bullet passes through, like torches and
+// rails, are only caught because the server checks its path every tick.
 const MAX_HARDNESS: f32 = 0.7;
 const BREAKABLE_EXCEPTIONS: &str = "scguns:bullet_unbreakable";
-// Blocos que so as armas pesadas quebram.
+// Blocks only heavy guns break.
 const DAMAGE_TYPES: [&str; 5] = [
     "scguns:bullet_killed",
     "scguns:bullet_eliminated",
@@ -177,41 +177,41 @@ const DAMAGE_TYPES: [&str; 5] = [
 ];
 const ALWAYS_BREAKS: &str = "scguns:bullet_always_breaks";
 const HEAVY_ONLY: &str = "scguns:bullet_heavy_only";
-// A distancia entre os pontos conferidos no caminho da bala, em blocos.
+// Distance between the points checked along the bullet's path, in blocks.
 const SWEEP_STEP: f64 = 0.5;
 
-// Uma bala em voo, calculada pelo servidor (nao e uma entidade do jogo).
+// A bullet in flight, computed by the server (not a game entity).
 struct Bullet {
     owner: u128,
-    // O mob que atirou (nada num tiro de jogador).
+    // The mob that fired (none for a player's shot).
     mob: Option<u32>,
     dimension: String,
     gun: Arc<Gun>,
-    // De onde saiu (para a queda do dano) e de onde o rastro comeca (o cano).
+    // Where it came from (for damage falloff) and where the tracer starts (the muzzle).
     origin: [f64; 3],
     muzzle: [f64; 3],
     at: [f64; 3],
     velocity: [f64; 3],
     age: u32,
-    // O relogio do mundo quando a bala andou pela ultima vez: com o mundo parado (/tick freeze) ela espera.
+    // World clock when the bullet last moved: with the world frozen (/tick freeze) it waits.
     clock: Option<i64>,
-    // Ticks seguidos com o relogio parado.
+    // Ticks in a row with the clock stopped.
     stalled: u8,
     // Targets it can still go through, and the one it just went through.
     pierce: u8,
     passed: Option<u128>,
-    // Ja entrou na agua.
+    // Already entered water.
     wet: bool,
     ammo: Option<Arc<ammo::Ammo>>,
-    // O tiro de onde veio: o escudo paga uma vez por tiro, e nao por pelota.
+    // The shot it came from: a shield pays once per shot, not per pellet.
     shot: u64,
-    // O dano de perto desta bala (o total do tiro dividido entre as pelotas).
+    // Point blank damage of this bullet (the shot's total split between pellets).
     damage: f32,
 }
 
 static BULLETS: Mutex<Vec<Bullet>> = Mutex::new(Vec::new());
 
-// Uma recarga em andamento: ela vale enquanto o jogador segura a mesma arma no mesmo espaco.
+// A reload in progress: valid while the player holds the same gun in the same slot.
 struct Reload {
     player: u128,
     gun: Arc<Gun>,
@@ -222,15 +222,15 @@ struct Reload {
 static RELOADS: Mutex<Vec<Reload>> = Mutex::new(Vec::new());
 
 const MOD_ID: &str = "scguns";
-// O id da tecla de recarregar (registrada em lib.rs).
+// Id of the reload key (registered in lib.rs).
 const RELOAD_KEY: &str = "reload";
 
-// Quantos tiros de cada carregador cada jogador ja deu com cada arma. O servidor so precisa disto para as armas
-// de mais de um tiro (o Duplete): a ultima do carregador espera a recarga inteira.
+// How many shots of each magazine each player has fired with each gun. The server only needs this for guns
+// with more than one shot (the Doublet): the last of the magazine waits the whole reload.
 static MAGAZINES: Mutex<BTreeMap<(u128, String), u8>> = Mutex::new(BTreeMap::new());
 
-// O tempo ate o proximo tiro, em ticks. As armas de 1 tiro precisam recarregar a cada disparo, entao esperam a
-// recarga inteira (o `rate` de 6 ticks do original so vale entre tiros do mesmo carregador).
+// Time until the next shot, in ticks. Single shot guns must reload after each shot, so they wait the
+// whole reload (the original's `rate` of 6 ticks only applies between shots of one magazine).
 fn next_wait(player: u128, gun: &Gun) -> i32 {
     if gun.magazine <= 1 {
         return gun.reload;
@@ -246,24 +246,24 @@ fn next_wait(player: u128, gun: &Gun) -> i32 {
     }
 }
 
-// A mensagem "atirar", do cliente para o servidor. O numero que ela leva diz se o jogador estava mirando (1) ou nao (0).
+// The "shoot" message, client to server. Its number says whether the player was aiming (1) or not (0).
 static FIRE: Mutex<Option<ToServer<VarInt>>> = Mutex::new(None);
 
-// A mensagem "recarregar", do cliente para o servidor.
+// The "reload" message, client to server.
 static RELOAD: Mutex<Option<ToServer<VarInt>>> = Mutex::new(None);
 
 pub fn keep(fire: ToServer<VarInt>) {
     *FIRE.guard() = Some(fire);
 }
 
-// A mensagem "recuo", do servidor para o cliente: o numero e 1 se o jogador estava mirando e 0 se nao.
+// The "recoil" message, server to client: 1 if the player was aiming, 0 if not.
 static RECOIL_MSG: Mutex<Option<ToClient<VarInt>>> = Mutex::new(None);
 
 pub fn keep_recoil(recoil: ToClient<VarInt>) {
     *RECOIL_MSG.guard() = Some(recoil);
 }
 
-// A mensagem "recarga comecou", do servidor para o cliente: o numero e a duracao da recarga em ticks.
+// The "reload started" message, server to client: the reload length in ticks.
 static RELOAD_MSG: Mutex<Option<ToClient<VarInt>>> = Mutex::new(None);
 
 pub fn keep_reload_start(message: ToClient<VarInt>) {
@@ -274,8 +274,8 @@ pub fn keep_reload(reload: ToServer<VarInt>) {
     *RELOAD.guard() = Some(reload);
 }
 
-// A arma lida dos dados para o item na mao, se for uma delas (no servidor).
-// Os itens das armas ja resolvidos (a chave do item e a arma), refeitos quando os dados sao recarregados.
+// The loaded data of the gun item in hand, if it is one (server).
+// Gun items already resolved (item key and gun), rebuilt when data reloads.
 static ITEMS: Mutex<Vec<(ItemKey, Arc<Gun>)>> = Mutex::new(Vec::new());
 
 fn gun_for(host: &dyn Host, stack: &ItemStack) -> Option<Arc<Gun>> {
@@ -293,7 +293,7 @@ fn gun_for(host: &dyn Host, stack: &ItemStack) -> Option<Arc<Gun>> {
             return Some(gun.clone());
         }
     }
-    // So uma besta pode ser uma arma disfarcada; os outros itens nem tem os dados lidos.
+    // Only a crossbow can be a disguised gun; other items do not even have their data read.
     if key("minecraft:crossbow") != Some(stack.item()) {
         return None;
     }
@@ -304,7 +304,7 @@ fn gun_for(host: &dyn Host, stack: &ItemStack) -> Option<Arc<Gun>> {
         .cloned()
 }
 
-// A id da arma de um item (no cliente): uma das armas que as animacoes conhecem.
+// Gun id of an item (client): one of the guns the animations know.
 pub fn gun_id(host: &dyn Host, stack: &ItemStack) -> Option<String> {
     animation::find_gun(|id| {
         Identifier::parse(id)
@@ -314,7 +314,7 @@ pub fn gun_id(host: &dyn Host, stack: &ItemStack) -> Option<String> {
     })
 }
 
-// A id da arma que o jogador segura na mao principal (no cliente), se for uma das conhecidas.
+// Id of the gun the player holds in the main hand (client), if it is a known one.
 // For feel.rs.
 pub fn holds_gun(host: &dyn ClientHost) -> bool {
     held_gun(host).is_some()
@@ -332,21 +332,21 @@ fn held_gun(host: &dyn ClientHost) -> Option<String> {
     gun_id(host, &held)
 }
 
-// Os ticks seguidos em que o botao de usar (o direito) esta segurado com uma de nossas armas na mao principal.
+// Ticks in a row the use (right) button has been held with one of our guns in the main hand.
 static USE_HELD: AtomicU32 = AtomicU32::new(0);
 
-// Se houve um clique no botao de usar com a arma na mao desde o ultimo tick (o clique foi cancelado no gancho).
+// Whether the use button was clicked with the gun in hand since the last tick (the click was cancelled in the hook).
 static USE_PRESSED: AtomicBool = AtomicBool::new(false);
 
-// Os ticks que faltam em que um clique refeito passa pelo gancho sem ser cancelado.
+// Ticks left in which a replayed click passes the hook without being cancelled.
 static USE_REPLAY: AtomicU32 = AtomicU32::new(0);
 
-// Quantos ticks o botao precisa ficar segurado para virar mira: um clique mais curto que isso e so um clique e funciona
-// como sempre (abrir porta, por bloco, usar o item da outra mao).
+// Ticks the button must be held to count as aiming: a shorter click is just a click and works
+// as usual (open a door, place a block, use the off hand item).
 const AIM_DELAY: u32 = 3;
 
-// Se o jogador esta mirando: o botao de usar (o direito) segurado por AIM_DELAY ticks, sem tela aberta, com uma de
-// nossas armas na mao principal. Devolve a id da arma.
+// Whether the player is aiming: use (right) button held for AIM_DELAY ticks, no screen open, with one of
+// our guns in the main hand. Returns the gun id.
 fn aiming(host: &dyn ClientHost) -> Option<String> {
     if !host.playing() || USE_HELD.load(AtomicOrdering::Relaxed) < AIM_DELAY {
         return None;
@@ -358,9 +358,9 @@ fn aiming(host: &dyn ClientHost) -> Option<String> {
     held_gun(host)
 }
 
-// A cada tick: conta ha quanto tempo o botao direito esta segurado com a arma. O gancho cancela todo uso do botao com
-// a arma na mao (mirar nao usa nada), entao um clique rapido, solto antes de virar mira, e refeito aqui para
-// funcionar normalmente.
+// Every tick: counts how long right click has been held with the gun. The hook cancels every use with
+// the gun in hand (aiming uses nothing), so a quick click, released before it becomes aiming, is replayed here to
+// work normally.
 fn track_use(host: &mut dyn ClientHost) {
     let replay = USE_REPLAY.load(AtomicOrdering::Relaxed);
     if replay > 0 {
@@ -381,19 +381,19 @@ fn track_use(host: &mut dyn ClientHost) {
     }
 }
 
-// O campo de visao ao mirar: fecha pela quantidade da arma. O jogo ja suaviza a troca (entrar e sair da mira).
+// Field of view while aiming: narrows by the gun's amount. The game already smooths going in and out of aim.
 pub fn compute_fov_modifier(host: &dyn ClientHost, event: &mut ComputeFovModifierEvent<'_>) {
     if let Some(gun) = aiming(host) {
         event.modifier *= animation::zoom(&gun);
     }
 }
 
-// O recuo da camera, no cliente: quantos graus ainda faltam subir, virar de lado e voltar.
+// Camera recoil, client side: degrees still to rise, to turn sideways and to come back.
 struct Recoil {
     rise: f32,
     side: f32,
     recover: f32,
-    // Quantos ticks a camera ainda fica levantada antes de comecar a descer.
+    // Ticks the camera stays up before it starts to come down.
     hold: u32,
 }
 
@@ -404,25 +404,25 @@ static RECOIL: Mutex<Recoil> = Mutex::new(Recoil {
     hold: 0,
 });
 
-// Que parte do que falta subir (e virar de lado) a camera cobre a cada tick.
+// Fraction of the remaining rise (and turn) the camera covers each tick.
 const RECOIL_CLIMB: f32 = 0.75;
 
-// O tempo (em ticks) que a camera fica levantada no alto do recuo, antes de descer. Cada tiro novo comeca a espera
-// de novo, entao uma rajada continua subindo.
+// Time (ticks) the camera stays at the top of the recoil before coming down. Each new shot restarts
+// the wait, so a burst keeps climbing.
 const RECOIL_HOLD: u32 = 2;
 
-// Quando faltam menos graus que isto para subir (ou para descer), a camera termina o movimento de uma vez, sem o
-// rastro lento do fim.
+// When fewer degrees than this remain to go up (or down), the camera finishes at once, without the
+// slow tail.
 const RECOIL_SNAP: f32 = 0.25;
 
-// Que parte da subida volta sozinha depois do tiro (o resto fica: uma rajada faz a mira derivar para cima).
+// Fraction of the rise that comes back by itself after the shot (the rest stays: a burst drifts the aim up).
 const RECOIL_RECOVER: f32 = 0.5;
 
-// Mirando, o recuo fica esta parte do que seria.
+// While aiming, recoil is this fraction of the normal one.
 const AIM_RECOIL: f32 = 0.5;
 
-// O servidor avisou que uma recarga comecou (e quantos ticks ela leva). O cliente toca o clipe de recarga da arma que o
-// jogador segura, com essa duracao.
+// The server reported that a reload started (and how many ticks it takes). The client plays the reload clip of the
+// gun held, with that length.
 static PENDING_RELOAD: Mutex<Option<i32>> = Mutex::new(None);
 
 pub fn reloading(ticks: i32) -> Result<(), String> {
@@ -439,7 +439,7 @@ fn start_reload_clip(host: &dyn ClientHost) {
     }
 }
 
-// A arma que o jogador segurava no tick anterior: quando muda para uma de nossas armas, toca o clipe de sacar.
+// Gun held on the previous tick: switching to one of our guns plays the draw clip.
 static LAST_HELD: Mutex<Option<String>> = Mutex::new(None);
 
 fn track_held(host: &dyn ClientHost) {
@@ -453,8 +453,8 @@ fn track_held(host: &dyn ClientHost) {
     }
 }
 
-// O servidor avisou que o tiro saiu (e se o jogador estava mirando). O cliente dá o recuo no proximo tick, com a arma
-// que o jogador segura: assim o recuo e os numeros da arma vem dos arquivos de animacao do proprio cliente.
+// The server reported the shot happened (and whether the player aimed). The client applies recoil next tick with the
+// gun held: so recoil and gun numbers come from the client's own animation files.
 static PENDING_SHOT: Mutex<Option<bool>> = Mutex::new(None);
 
 pub fn recoiled(value: i32) -> Result<(), String> {
@@ -462,7 +462,7 @@ pub fn recoiled(value: i32) -> Result<(), String> {
         let answer = click.elapsed().as_millis() as u64;
         *TIMING.guard() = Some((SERVER_GOT.load(AtomicOrdering::Relaxed), answer));
     }
-    // Este tiro ja teve coice e som no clique.
+    // This shot already had its kick and sound on the click.
     let left = PREDICTED.load(AtomicOrdering::Relaxed);
     if left > 0 {
         PREDICTED.store(left - 1, AtomicOrdering::Relaxed);
@@ -472,20 +472,20 @@ pub fn recoiled(value: i32) -> Result<(), String> {
     Ok(())
 }
 
-// Medidor do atraso (opcao do mod, desligada por padrao): quando foi o clique, quanto o pedido levou ate o servidor (so no mundo local, onde
-// os dois estao no mesmo processo) e o que mostrar na tela.
+// Delay meter (mod setting, off by default): when the click happened, how long the request took to reach the server
+// (singleplayer only, where both are in one process) and what to show on screen.
 pub const DELAY_METER: &str = "delay_meter";
 static CLICK_AT: Mutex<Option<Instant>> = Mutex::new(None);
 static SERVER_GOT: AtomicU64 = AtomicU64::new(0);
 static SERVER_SPENT: AtomicU64 = AtomicU64::new(0);
 static TIMING: Mutex<Option<(u64, u64)>> = Mutex::new(None);
-// Tiros que o cliente ja mostrou e o servidor ainda nao confirmou, e os ticks ate desistir deles e ate o proximo.
+// Shots the client already showed that the server has not confirmed, ticks until giving up on them and until the next.
 static PREDICTED: AtomicU32 = AtomicU32::new(0);
 static PREDICT_FOR: AtomicU32 = AtomicU32::new(0);
 static NEXT_SHOT: AtomicU32 = AtomicU32::new(0);
 const DEFAULT_FIRE: &str = "scguns:item.blackpowder.fire";
 
-// Mostra o coice, o clarao e o som na hora do clique, sem esperar o servidor, quando o tiro deve sair.
+// Shows kick, flash and sound at the click, without waiting for the server, when the shot should happen.
 fn predict(host: &mut dyn ClientHost, aiming: bool) {
     if NEXT_SHOT.load(AtomicOrdering::Relaxed) > 0 {
         return;
@@ -513,7 +513,7 @@ fn predict(host: &mut dyn ClientHost, aiming: bool) {
     let Some(name) = held_gun(host) else {
         return;
     };
-    // No mundo local os dados da arma estao a mao; num servidor, vale o padrao.
+    // In singleplayer the gun data is at hand; on a server, the default applies.
     let gun = GUNS.read_guard().get(&name).cloned();
     let (sound_name, wait) = gun.map_or((DEFAULT_FIRE.to_string(), 6), |gun| {
         (gun.sounds.fire().to_string(), gun.rate.max(1) as u32)
@@ -539,7 +539,7 @@ fn predict_tick(host: &mut dyn ClientHost) {
     NEXT_SHOT.store(wait.saturating_sub(1), AtomicOrdering::Relaxed);
     let left = PREDICT_FOR.load(AtomicOrdering::Relaxed);
     PREDICT_FOR.store(left.saturating_sub(1), AtomicOrdering::Relaxed);
-    // Um tiro previsto que o servidor recusou nao pode calar o proximo.
+    // A predicted shot the server refused must not silence the next one.
     if left == 0 {
         PREDICTED.store(0, AtomicOrdering::Relaxed);
     }
@@ -551,7 +551,7 @@ fn predict_tick(host: &mut dyn ClientHost) {
     }
 }
 
-// Soma o recuo da arma ao que ja falta aplicar e comeca o coice dela na mao.
+// Adds the gun's recoil to what is still to be applied and starts its kick in hand.
 fn start_recoil(host: &dyn ClientHost) {
     let Some(aiming) = PENDING_SHOT.guard().take() else {
         return;
@@ -582,12 +582,12 @@ fn start_recoil(host: &dyn ClientHost) {
     animation::flash(&gun, random() as f32, random() < 0.5);
 }
 
-// Para esconder a particula de clarao do proprio atirador em primeira pessoa (ele ve o clarao desenhado na arma):
-// quantos ticks desde o ultimo clique ela ainda pode chegar, e os olhos dele quando a camera e a dele.
+// To hide the shooter's own flash particle in first person (they see the flash drawn on the gun):
+// ticks since the last click it may still arrive, and the shooter's eyes when the camera is theirs.
 static SHOT_WINDOW: AtomicU32 = AtomicU32::new(0);
 static OWN_EYE: Mutex<Option<[f64; 3]>> = Mutex::new(None);
 const SHOT_WINDOW_TICKS: u32 = 20;
-// A particula de clarao nasce a menos que isto dos olhos de quem atirou.
+// The flash particle spawns closer than this to the shooter's eyes.
 const OWN_FLASH_RANGE: f64 = 3.0;
 
 fn track_eye(host: &dyn ClientHost) {
@@ -623,9 +623,9 @@ pub fn particle_added(event: &mut ClientParticleAddedEvent<'_>) -> Flow {
     }
 }
 
-// Um passo do recuo por tick: a camera sobe (RECOIL_CLIMB do que falta a cada tick, e o fim de uma vez), fica levantada
-// por RECOIL_HOLD ticks e so entao uma parte volta (um quarto do que falta a cada tick). Vira de lado do mesmo jeito
-// que sobe. No Minecraft o angulo vertical negativo e olhar para cima.
+// One recoil step per tick: the camera rises (RECOIL_CLIMB of the rest each tick, the end at once), stays up
+// for RECOIL_HOLD ticks and only then part returns (a quarter of the rest per tick). It turns sideways the same way
+// it rises. In Minecraft a negative vertical angle is looking up.
 fn apply_recoil(host: &mut dyn ClientHost) {
     let (pitch_by, yaw_by) = {
         let mut recoil = RECOIL.guard();
@@ -660,11 +660,11 @@ fn apply_recoil(host: &mut dyn ClientHost) {
     if pitch_by == 0.0 && yaw_by == 0.0 {
         return;
     }
-    // O angulo atual vem da camera do jogo (o cliente nao le a rotacao do jogador de outro jeito).
+    // The current angle comes from the game camera (the client cannot read the player's rotation otherwise).
     let Some(camera) = host.camera() else {
         return;
     };
-    // Na camera de frente a camera olha ao contrario do jogador: desvira antes de aplicar.
+    // In the front camera the camera looks opposite to the player: undo that before applying.
     let (yaw, pitch) = if host.camera_type().is_mirrored() {
         (camera.yaw - 180.0, -camera.pitch)
     } else {
@@ -673,8 +673,8 @@ fn apply_recoil(host: &mut dyn ClientHost) {
     let _ = host.set_local_rotation(yaw + yaw_by, pitch + pitch_by);
 }
 
-// O balanco da visao ao andar, em blocos (para a direita, para cima). O jogo o multiplica na projecao, e a translacao
-// dele fica na ultima coluna da matriz (dividida pela escala de cada eixo). Sem balanco a coluna e zero.
+// The walking view bob, in blocks (right, up). The game multiplies it into the projection, and its translation
+// is in the last column of the matrix (divided by each axis scale). Without bob the column is zero.
 fn view_bob(host: &dyn ClientHost) -> [f32; 2] {
     let Some(camera) = host.camera() else {
         return [0.0, 0.0];
@@ -689,14 +689,14 @@ fn view_bob(host: &dyn ClientHost) -> [f32; 2] {
     ]
 }
 
-// O balanco que se aceita ler (em blocos): um valor maior que isso nao e balanco de andar.
+// The largest bob accepted (blocks): a bigger value is not walking bob.
 const BOB_LIMIT: f32 = 0.25;
 
-// A arma na mao principal, em primeira pessoa, a cada quadro: se e uma de nossas armas, o motor das animacoes
-// soma a pose da mira e o coice a pose da mao.
+// The gun in the main hand, first person, every frame: if it is one of ours, the animation engine
+// adds aim and kick to the hand pose.
 pub fn render_hand(host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) -> Flow {
     if matches!(event.render.hand, Hand::Off) {
-        // A mao secundaria: se a principal tem uma de nossas armas, o item dela desce enquanto se mira.
+        // Off hand: if the main one holds one of our guns, its item sinks while aiming.
         if let Some(gun) = held_gun(host) {
             animation::offhand(&gun, &mut event.render.translation);
         }
@@ -715,8 +715,8 @@ pub fn render_hand(host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) -
     let left_handed = host.gui_options().main_hand_left;
     let partial = event.render.partial;
     if animation::has_model(&gun) {
-        // A arma tem modelo proprio: desenhamos a mao com caixas no lugar do desenho do jogo. Se nada for desenhado
-        // (a textura nao foi achada, por exemplo), o jogo desenha como sempre.
+        // The gun has its own model: draw the hand with boxes instead of the game's drawing. If nothing is drawn
+        // (texture not found, for example), the game draws as usual.
         let mut translation = [0.0_f32; 3];
         let mut rotation = [0.0_f32; 3];
         animation::apply(
@@ -759,15 +759,15 @@ pub fn render_hand(host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) -
     Flow::Continue
 }
 
-// O clique esquerdo no cliente. Com uma arma na mao principal ele nunca ataca nem quebra bloco: e cancelado, e
-// um clique novo (nao a tecla segurada) pede o tiro ao servidor.
+// Left click on the client. With a gun in the main hand it never attacks or breaks blocks: it is cancelled, and
+// a new click (not a held key) asks the server for the shot.
 pub fn attack_key(
     host: &mut dyn ClientHost,
     event: &mut InteractionKeyMappingTriggeredEvent,
 ) -> Flow {
     if event.key == InteractionKey::Use {
-        // Com uma arma na mao principal o botao direito mira (segurado) e nao usa nada: sem isto a mira repetia o uso a
-        // cada 4 ticks (por tocha, abrir porta...). Um clique rapido e refeito no client_tick e passa aqui.
+        // With a gun in the main hand right click aims (held) and uses nothing: without this, aiming repeated the use
+        // every 4 ticks (placing torches, opening doors...). A quick click is replayed in client_tick and passes here.
         if held_gun(host).is_none() || USE_REPLAY.load(AtomicOrdering::Relaxed) > 0 {
             return Flow::Continue;
         }
@@ -792,14 +792,14 @@ pub fn attack_key(
         }
         predict(host, aim != 0);
     }
-    // Cancelar o clique nao impede o braco de balancar: sem isto o balanco padrao do jogo levanta a arma a cada tiro
-    // e se mistura com o coice (e os outros jogadores veem o braco batendo).
+    // Cancelling the click does not stop the arm swing: without this the game's swing lifts the gun on each shot
+    // and mixes with the kick (and other players see the arm hitting).
     event.swing_hand = false;
     Flow::Cancel
 }
 
-// A tecla de recarregar, conferida a cada tick do cliente. O clique da tecla e sempre consumido (sem tela
-// aberta), e so vira pedido ao servidor com uma de nossas armas na mao.
+// Reload key, checked every client tick. The key press is always consumed (with no screen
+// open), and only becomes a server request with one of our guns in hand.
 pub fn client_tick(host: &mut dyn ClientHost) {
     animation::tick();
     track_eye(host);
@@ -825,7 +825,7 @@ pub fn client_tick(host: &mut dyn ClientHost) {
     }
 }
 
-// O pedido de tiro chegou ao servidor.
+// The shot request reached the server.
 pub fn fire(aim: i32, cx: &mut dyn IPayloadContext) -> Result<(), String> {
     let player = cx.player().map_err(|_| "sem jogador".to_string())?;
     let host = cx.server_host().map_err(|_| "sem servidor".to_string())?;
@@ -836,7 +836,7 @@ pub fn fire(aim: i32, cx: &mut dyn IPayloadContext) -> Result<(), String> {
     let started = Instant::now();
     let shot = shoot(host, player, aiming);
     SERVER_SPENT.store(started.elapsed().as_millis() as u64, AtomicOrdering::Relaxed);
-    // O tiro saiu: avisa o atirador para o cliente dele dar o recuo da camera (e se estava mirando).
+    // The shot happened: tell the shooter so their client applies camera recoil (and whether aiming).
     if shot {
         if let Some(token) = RECOIL_MSG.guard().as_ref() {
             let _ = token.reply(cx, &VarInt(i32::from(aiming)));
@@ -845,7 +845,7 @@ pub fn fire(aim: i32, cx: &mut dyn IPayloadContext) -> Result<(), String> {
     Ok(())
 }
 
-// Quantas balas a arma tem carregadas (custom_data.loaded).
+// How many rounds the gun has loaded (custom_data.loaded).
 fn loaded(stack: &ItemStack) -> i32 {
     let Some(components) = stack.components() else {
         return 0;
@@ -860,7 +860,7 @@ fn loaded(stack: &ItemStack) -> i32 {
     }
 }
 
-// A mesma arma com `count` balas carregadas, sem apagar o resto do custom_data.
+// The same gun with `count` rounds loaded, keeping the rest of custom_data.
 fn with_loaded(stack: &ItemStack, count: i32, round: Option<&str>) -> Option<ItemStack> {
     let mut data = crate::blueprint::stored_data(stack);
     data.insert("loaded".into(), Tag::Int(count));
@@ -874,7 +874,7 @@ fn with_loaded(stack: &ItemStack, count: i32, round: Option<&str>) -> Option<Ite
     Some(new)
 }
 
-// Um som de arma do jogador, para quem estiver perto: cada cliente o toca no mundo, acompanhando quem o fez.
+// A player's gun sound for whoever is near: each client plays it in the world, following its maker.
 fn sound(host: &mut dyn ServerHost, player: PlayerRef, name: &str, volume: f32, pitch: f32) {
     cue(host, player.entity(), name, volume, pitch, effects::HANDLING_RANGE, false);
 }
@@ -901,8 +901,8 @@ pub(crate) fn cue(
     }
 }
 
-// As chaves das particulas do tiro. O jogo so resolve as particulas na hora do registro, entao todas as que uma arma
-// pode usar (a lista KNOWN) sao pedidas la e guardadas aqui.
+// Shot particle keys. The game only resolves particles at registration, so all a gun
+// may use (the KNOWN list) are requested there and kept here.
 static PARTICLE_KEYS: Mutex<Vec<(&'static str, ParticleKey)>> = Mutex::new(Vec::new());
 
 pub fn register_particles(registrar: &mut dyn Registrar) {
@@ -913,7 +913,7 @@ pub fn register_particles(registrar: &mut dyn Registrar) {
     }
 }
 
-// Uma rajada de particulas que espera alguns ticks depois do tiro (o `delay` dela), com o ponto de onde vai sair.
+// A particle burst waiting some ticks after the shot (its `delay`), with the point it will come from.
 struct PendingParticles {
     player: u128,
     left: i32,
@@ -927,7 +927,7 @@ struct PendingParticles {
 
 static PENDING_PARTICLES: Mutex<Vec<PendingParticles>> = Mutex::new(Vec::new());
 
-// Manda uma rajada ao nivel, com a chave do tipo dela. Um tipo sem chave so deixa a rajada de fora.
+// Sends a burst to the level with its type's key. A type without a key just drops the burst.
 fn send_burst(
     host: &mut dyn ServerHost,
     level: LevelRef,
@@ -947,7 +947,7 @@ fn send_burst(
         return;
     };
     if ring > 0.0 {
-        // O cliente monta o anel: uma mensagem em vez de uma por nuvem.
+        // The client builds the ring: one message instead of one per puff.
         let ring = effects::Ring {
             particle: name.to_string(),
             center: at,
@@ -969,12 +969,12 @@ fn send_burst(
     );
 }
 
-// Solta as particulas do tiro (o clarao e a fumaca da arma) na frente do atirador, mais o `muzzle` da arma e o `offset`
-// de cada rajada. As que tem `delay` esperam na fila alguns ticks. O servidor as manda a quem esta perto.
+// Releases the shot particles (flash and smoke) in front of the shooter, plus the gun's `muzzle` and each burst's
+// `offset`. Those with `delay` wait in the queue. The server sends them to whoever is near.
 fn spawn_particles(
     host: &mut dyn ServerHost,
     level: LevelRef,
-    // O jogador das rajadas atrasadas; sem ele (um mob) todas saem na hora.
+    // The player of the delayed bursts; without one (a mob) all go out at once.
     player: Option<u128>,
     gun: &Gun,
     origin: [f64; 3],
@@ -1005,7 +1005,7 @@ fn spawn_particles(
     }
 }
 
-// O tick da fila de particulas: manda as rajadas que chegaram a hora e descarta as de quem saiu do jogo.
+// Tick of the particle queue: sends the bursts whose time came and drops those of players who left.
 fn tick_pending_particles(host: &mut dyn ServerHost) {
     let mut pending = std::mem::take(&mut *PENDING_PARTICLES.guard());
     if pending.is_empty() {
@@ -1035,7 +1035,7 @@ fn tick_pending_particles(host: &mut dyn ServerHost) {
     PENDING_PARTICLES.guard().extend(pending);
 }
 
-// O servidor nao confia no cliente: a arma, a direcao, o intervalo e a municao saem do que ele mesmo ve.
+// The server does not trust the client: gun, direction, interval and ammo come from what it sees itself.
 fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> bool {
     let entity = player.entity();
     let Some(living) = host.living(entity) else {
@@ -1058,7 +1058,7 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> bool {
         return false;
     };
 
-    // Fora do Criativo a arma precisa ter municao carregada (a tecla de recarga enche a arma).
+    // Outside Creative the gun needs loaded ammo (the reload key fills it).
     let creative = player.has_infinite_materials(host) == Some(true);
     let rounds = loaded(&held);
     if !creative && rounds < 1 {
@@ -1079,9 +1079,9 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> bool {
         quirks::jump_boost(host, entity, look);
     }
 
-    // As balas saem dos olhos (assim uma parede colada no jogador as segura), na direcao do olhar, espalhada se a
-    // arma tiver dispersao. O dano do tiro e dividido por igual entre elas. `pos`, a frente, e de onde saem as
-    // particulas.
+    // Bullets leave from the eyes (so a wall against the player stops them), in the view direction, scattered if the
+    // gun has spread. Shot damage is split evenly. `pos`, further ahead, is where the particles
+    // come from.
     let start = [eye[0], eye[1] - 0.1, eye[2]];
     let pos = [
         start[0] + look[0] * MUZZLE,
@@ -1126,8 +1126,8 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> bool {
         });
     }
 
-    // So depois do tiro sair e que a municao carregada e gasta, e a arma se desgasta. No Criativo a espera
-    // segue o carregador da arma; fora dele, a espera entre os tiros do carregador e o `rate`.
+    // Only after the shot goes out is the loaded round spent and the gun worn. In Creative the wait
+    // follows the gun's magazine; otherwise the wait between shots of a magazine is `rate`.
     let wait = if creative {
         next_wait(player.uuid(), &gun)
     } else {
@@ -1138,11 +1138,11 @@ fn shoot(host: &mut dyn ServerHost, player: PlayerRef, aiming: bool) -> bool {
     };
     let _ = living.hurt_and_break(host, EquipmentSlot::MainHand, gun.wear);
     let _ = player.set_item_cooldown(host, &gun.id, wait);
-    // O atirador ja o ouviu no clique.
+    // The shooter already heard it on the click.
     let (name, volume) = (gun.sounds.fire(), gun.sounds.fire_volume());
     cue(host, player.entity(), name, volume, 1.0, effects::SHOT_RANGE, true);
     queue_shot_sounds(player.uuid(), &gun);
-    // O primeiro trecho sai ja, sem esperar o fim do tick.
+    // The first stretch happens now, without waiting for the end of the tick.
     let (mut mine, others): (Vec<Bullet>, Vec<Bullet>) = std::mem::take(&mut *BULLETS.guard())
         .into_iter()
         .partition(|bullet| bullet.shot == shot);
@@ -1165,7 +1165,7 @@ fn scatter(look: [f64; 3], degrees: f64) -> [f64; 3] {
     };
     let right = normalize(cross(look, helper));
     let up = cross(right, look);
-    // A raiz do sorteio espalha os pontos por igual no disco do cone, e nao so no centro.
+    // The square root spreads points evenly over the cone's disk, not only near the center.
     let tilt = random().sqrt() * degrees.to_radians();
     let turn = random() * std::f64::consts::TAU;
     let (along_right, along_up) = (tilt.tan() * turn.cos(), tilt.tan() * turn.sin());
@@ -1192,8 +1192,8 @@ fn normalize(v: [f64; 3]) -> [f64; 3] {
     [v[0] / length, v[1] / length, v[2] / length]
 }
 
-// Um numero entre 0 e 1 (xorshift), semeado pelo relogio no primeiro uso. So a dispersao usa, e nao precisa de
-// mais que isso.
+// A number between 0 and 1 (xorshift), seeded by the clock on first use. Only spread uses it, and needs no
+// more than that.
 static RANDOM: Mutex<u64> = Mutex::new(0);
 
 pub fn random() -> f64 {
@@ -1213,12 +1213,12 @@ pub fn random() -> f64 {
     (x.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 11) as f64 / (1u64 << 53) as f64
 }
 
-// O pedido de recarga chegou ao servidor.
+// The reload request reached the server.
 pub fn reload(cx: &mut dyn IPayloadContext) -> Result<(), String> {
     let player = cx.player().map_err(|_| "sem jogador".to_string())?;
     let host = cx.server_host().map_err(|_| "sem servidor".to_string())?;
     let started = start_reload(host, player);
-    // A recarga comecou: avisa o jogador (e quanto ela leva) para o cliente tocar a animacao.
+    // The reload started: tell the player (and how long) so the client plays the animation.
     if let Some(ticks) = started {
         if let Some(token) = RELOAD_MSG.guard().as_ref() {
             let _ = token.reply(cx, &VarInt(ticks));
@@ -1227,8 +1227,8 @@ pub fn reload(cx: &mut dyn IPayloadContext) -> Result<(), String> {
     Ok(())
 }
 
-// Comeca a recarga se a arma na mao tem lugar, ha municao no inventario e a arma nao esta esperando. A espera
-// do item (e a barra sobre ele) dura a recarga inteira, e tambem impede o tiro enquanto ela corre.
+// Starts the reload if the gun in hand has room, there is ammo in the inventory and the gun is not waiting. The
+// item cooldown (and its bar) lasts the whole reload, which also blocks firing meanwhile.
 fn start_reload(host: &mut dyn ServerHost, player: PlayerRef) -> Option<i32> {
     let Some(living) = host.living(player.entity()) else {
         return None;
@@ -1239,7 +1239,7 @@ fn start_reload(host: &mut dyn ServerHost, player: PlayerRef) -> Option<i32> {
     let Some(gun) = gun_for(host, &held) else {
         return None;
     };
-    // No Criativo nao ha recarga, e uma arma cheia nao recarrega.
+    // No reload in Creative, and a full gun does not reload.
     if player.has_infinite_materials(host) == Some(true)
         || player.has_item_cooldown(host, &gun.id) != Some(false)
         || loaded(&held) >= i32::from(gun.magazine)
@@ -1261,8 +1261,8 @@ fn start_reload(host: &mut dyn ServerHost, player: PlayerRef) -> Option<i32> {
         left: gun.reload,
     });
     let _ = player.set_item_cooldown(host, &gun.id, gun.reload);
-    // Uma arma com sons de recarga toca os dela, marcados no tempo; sem eles, ficam os dois do jogo, o de comecar e
-    // o de terminar.
+    // A gun with reload sounds plays them, timed; without them, the two game sounds remain, start
+    // and finish.
     if gun.sounds.reload.is_empty() {
         sound(host, player, "minecraft:item.crossbow.loading_start", 0.8, 1.0);
     } else {
@@ -1271,7 +1271,7 @@ fn start_reload(host: &mut dyn ServerHost, player: PlayerRef) -> Option<i32> {
     Some(gun.reload)
 }
 
-// O tick das recargas em andamento.
+// Tick of the reloads in progress.
 fn tick_reloads(host: &mut dyn ServerHost) {
     let mut reloads = std::mem::take(&mut *RELOADS.guard());
     if reloads.is_empty() {
@@ -1281,8 +1281,8 @@ fn tick_reloads(host: &mut dyn ServerHost) {
     RELOADS.guard().extend(reloads);
 }
 
-// Toca os sons da recarga que caem entre dois momentos dela (em ticks desde o comeco): `previous` exclusive e
-// `now` inclusive. Os que passam do tempo da recarga nunca tocam, e uma recarga cancelada nao toca os que faltam.
+// Plays the reload sounds falling between two moments of it (ticks from the start): `previous` exclusive,
+// `now` inclusive. Those past the reload time never play, and a cancelled reload plays no more.
 fn play_reload_cues(
     host: &mut dyn ServerHost,
     player: PlayerRef,
@@ -1295,7 +1295,7 @@ fn play_reload_cues(
     }
 }
 
-// Um som que toca um pouco depois do tiro (o `shot` dos sons da arma), esperando na fila.
+// A sound played shortly after the shot (the gun's `shot` sounds), waiting in the queue.
 struct PendingSound {
     player: u128,
     left: i32,
@@ -1306,7 +1306,7 @@ struct PendingSound {
 
 static PENDING_SOUNDS: Mutex<Vec<PendingSound>> = Mutex::new(Vec::new());
 
-// Poe na fila os sons que tocam depois do tiro, cada um com os ticks que faltam.
+// Queues the after-shot sounds, each with its remaining ticks.
 fn queue_shot_sounds(player: u128, gun: &Gun) {
     if gun.sounds.shot.is_empty() {
         return;
@@ -1322,7 +1322,7 @@ fn queue_shot_sounds(player: u128, gun: &Gun) {
         }));
 }
 
-// O tick da fila: toca o que chegou a hora, e descarta o de quem saiu do jogo.
+// Tick of the queue: plays what is due and drops those of players who left.
 fn tick_shot_sounds(host: &mut dyn ServerHost) {
     let mut pending = std::mem::take(&mut *PENDING_SOUNDS.guard());
     if pending.is_empty() {
@@ -1347,8 +1347,8 @@ fn tick_shot_sounds(host: &mut dyn ServerHost) {
     PENDING_SOUNDS.guard().extend(pending);
 }
 
-// Um tick de recarga. Devolve se ela continua: nao quando o jogador saiu, trocou de arma ou de espaco, ou ela
-// terminou.
+// One reload tick. Returns whether it goes on: not if the player left, switched gun or slot, or it
+// finished.
 fn reload_step(host: &mut dyn ServerHost, reload: &mut Reload) -> bool {
     let Some(player) = host.player(reload.player) else {
         return false;
@@ -1372,7 +1372,7 @@ fn reload_step(host: &mut dyn ServerHost, reload: &mut Reload) -> bool {
     false
 }
 
-// A recarga terminou: passa a municao do inventario para a arma, ate encher o carregador.
+// Reload finished: moves ammo from the inventory to the gun until the magazine is full.
 fn finish_reload(host: &mut dyn ServerHost, player: PlayerRef, gun: &Gun, slot: usize) {
     let Some(held) = host
         .living(player.entity())
@@ -1406,7 +1406,7 @@ fn finish_reload(host: &mut dyn ServerHost, player: PlayerRef, gun: &Gun, slot: 
     }
 }
 
-// O tick do servidor: cada bala anda o seu trecho.
+// Server tick: each bullet flies its stretch.
 pub fn server_tick(host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
     if !matches!(event.phase, ServerTickPhase::ServerTickEnd { .. }) {
         return;
@@ -1428,13 +1428,13 @@ pub fn server_tick(host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
 }
 
 static SHOTS: AtomicU64 = AtomicU64::new(0);
-// Os pares (tiro, alvo) que ja gastaram o escudo.
+// (shot, target) pairs that already cost the shield.
 static SHIELDED: Mutex<Vec<(u64, u128)>> = Mutex::new(Vec::new());
-// A penalidade do machado: 5 segundos.
+// The axe penalty: 5 seconds.
 const SHIELD_COOLDOWN: i32 = 100;
 
-// Se o alvo segura a bala no escudo: esta bloqueando e de frente para de onde ela vem. O mod decide pela direcao da
-// bala (vale ate para o proprio tiro), gasta o escudo e, conforme a arma, o poe em recarga.
+// Whether the target catches the bullet on a shield: blocking and facing where it comes from. The mod decides by the
+// bullet's direction (even works for your own shot), wears the shield and, depending on the gun, disables it.
 fn shield_stops(host: &mut dyn ServerHost, victim: EntityRef, bullet: &Bullet) -> bool {
     let Some(living) = host.living(victim) else {
         return false;
@@ -1445,7 +1445,7 @@ fn shield_stops(host: &mut dyn ServerHost, victim: EntityRef, bullet: &Bullet) -
     let Some(view) = victim.view_vector(host) else {
         return false;
     };
-    // So conta o rumo na horizontal, como no jogo.
+    // Only the horizontal direction counts, as in the game.
     if view[0] * bullet.velocity[0] + view[2] * bullet.velocity[2] >= 0.0 {
         return false;
     }
@@ -1483,7 +1483,7 @@ fn shield_stops(host: &mut dyn ServerHost, victim: EntityRef, bullet: &Bullet) -
     true
 }
 
-// A bala parada no ar: um risco curto onde ela esta, reenviado a cada tick.
+// A bullet standing in the air: a short streak where it is, resent every tick.
 fn show_still(batch: &mut Batch, bullet: &Bullet) {
     let direction = normalize(bullet.velocity);
     batch.tracers.push((
@@ -1497,30 +1497,30 @@ fn show_still(batch: &mut Batch, bullet: &Bullet) {
     ));
 }
 
-// Um tick de voo: para na primeira parede (quebrando os blocos frageis) ou na primeira criatura do caminho. Devolve
-// se a bala continua.
-// Uma entidade viva por perto: a referencia, a caixa e o uuid.
+// One flight tick: stops at the first wall (breaking fragile blocks) or first creature on the way. Returns
+// whether the bullet goes on.
+// A living entity nearby: reference, box and uuid.
 type Near = (EntityRef, [[f64; 3]; 2], Option<u128>);
 
-// O que as balas de uma mesma leva (um tiro, ou um tick) dividem, para nao perguntar tudo de novo a cada pelota.
+// What the bullets of one batch (a shot, or a tick) share, so each pellet does not ask for everything again.
 #[derive(Default)]
 struct Batch {
-    // Blocos ja conferidos sem nada fragil para quebrar, e sem agua.
+    // Blocks already checked with nothing fragile to break, and no water.
     swept: BTreeSet<[i32; 3]>,
     dry: BTreeSet<[i32; 3]>,
-    // Blocos que ja fizeram som, fumaca e lascas, e portas ja arrombadas.
+    // Blocks that already made sound, smoke and chips, and doors already forced.
     struck: BTreeSet<[i32; 3]>,
     doors: BTreeSet<[i32; 3]>,
-    // A ultima busca de entidades: a caixa e o que havia nela.
+    // The last entity search: the box and what was in it.
     near: Option<([f64; 3], [f64; 3], Vec<Near>)>,
     // Head boxes already measured, by entity uuid.
     heads: BTreeMap<u128, Option<[[f64; 3]; 2]>>,
-    // Os trechos de voo, por dimensao, enviados juntos no fim.
+    // Flight segments, by dimension, sent together at the end.
     tracers: Vec<(String, Tracer)>,
 }
 
 impl Batch {
-    // As entidades vivas na caixa; uma busca maior serve as pelotas seguintes.
+    // Living entities in the box; a bigger search serves the following pellets.
     fn living(
         &mut self,
         host: &mut dyn ServerHost,
@@ -1566,15 +1566,15 @@ impl Batch {
 }
 
 fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet, batch: &mut Batch) -> bool {
-    // A bala segue mesmo que quem atirou tenha morrido ou saido.
+    // The bullet goes on even if the shooter died or left.
     let Some(level) = host.level(&bullet.dimension) else {
         return false;
     };
     let from = bullet.at;
-    // O primeiro trecho sai sempre; depois, so quando o relogio do mundo anda.
+    // The first stretch always happens; afterwards, only when the world clock advances.
     let clock = level.game_time(host);
     if bullet.clock.is_some() && bullet.clock == clock {
-        // Um tick igual e so o do proprio disparo; dois ou mais, o mundo esta parado.
+        // One equal tick is just the shot's own; two or more, the world is frozen.
         bullet.stalled = bullet.stalled.saturating_add(1);
         if bullet.stalled > 1 {
             show_still(batch, bullet);
@@ -1586,12 +1586,12 @@ fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet, batch: &mut Batch) -> boo
     bullet.age += 1;
     let mut to: [f64; 3] = std::array::from_fn(|axis| from[axis] + bullet.velocity[axis]);
     let mut wall = false;
-    // O bloco em que ela parou.
+    // The block it stopped on.
     let mut struck = None;
-    // Cada bloco fragil acertado quebra e o caminho e conferido de novo.
+    // Each fragile block hit breaks and the path is checked again.
     for attempt in 0..8 {
         let Some(hit) = level.clip(host, from, to, ClipBlock::Collider, ClipFluid::None) else {
-            // Um trecho fora do mundo carregado.
+            // A stretch outside the loaded world.
             return false;
         };
         if hit.miss {
@@ -1609,9 +1609,9 @@ fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet, batch: &mut Batch) -> boo
         }
         to = hit.location;
         struck = Some(hit.block);
-        // Uma porta arrombada nao fica com a marca do tiro.
+        // A forced door gets no bullet hole.
         wall = !(bullet.gun.heavy && {
-            // A porta leva um empurrao por leva, e nao um por pelota.
+            // The door gets one push per batch, not one per pellet.
             let column = [hit.block[0], 0, hit.block[2]];
             batch.doors.contains(&column)
                 || (impact::force_door(host, level, hit.block, bullet.velocity)
@@ -1619,7 +1619,7 @@ fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet, batch: &mut Batch) -> boo
         });
         break;
     }
-    // Os frageis sem colisao (tochas, por exemplo).
+    // Fragile blocks without collision (torches, for example).
     if distance(from, to) > 0.0001 {
         sweep(
             host,
@@ -1639,7 +1639,7 @@ fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet, batch: &mut Batch) -> boo
     let reach: [f64; 3] = std::array::from_fn(|axis| to[axis] + bullet.velocity[axis] * 0.15);
     let nearby = batch.living(host, level, low, high).to_vec();
     for (entity, corners, uuid) in nearby {
-        // O atirador so e ignorado na saida do cano.
+        // The shooter is only ignored as it leaves the muzzle.
         if (bullet.age == 1 && uuid == Some(bullet.owner))
             || (uuid.is_some() && uuid == bullet.passed)
         {
@@ -1674,10 +1674,10 @@ fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet, batch: &mut Batch) -> boo
         to = std::array::from_fn(|axis| from[axis] + (to[axis] - from[axis]) * t);
         wall = false;
     }
-    // O alvo, a TNT, o sino, o som e as lascas do bloco; a TNT nao fica com marca.
+    // Target, TNT, bell, block sound and chips; TNT gets no hole.
     let mut stopped = false;
     if let Some(pos) = struck.filter(|_| wall && target.is_none()) {
-        // Som, lascas e fumaca uma vez por bloco; a marca fica para cada pelota.
+        // Sound, chips and smoke once per block; the hole is per pellet.
         if batch.struck.insert(pos) {
             stopped = true;
             wall = world::strike(host, level, pos, to, &bullet.dimension);
@@ -1712,10 +1712,10 @@ fn fly(host: &mut dyn ServerHost, bullet: &mut Bullet, batch: &mut Batch) -> boo
         if critical {
             headshot::effects(host, level, to);
         }
-        // Zera a espera de dano para cada pelota contar. O atirador como causador direto faz o empurrao (e o
-        // escudo) valerem a partir dele.
+        // Reset the damage cooldown so every pellet counts. The shooter as direct cause makes knockback (and the
+        // shield) work from their position.
         let _ = victim.set_damage_cooldown_time(host, 0);
-        // Cada morte sorteia uma das mensagens. Se o tipo de dano nao pegar, vale o da flecha.
+        // Each death picks one of the messages. If the damage type fails, the arrow one applies.
         let pick = (random() * DAMAGE_TYPES.len() as f64) as usize % DAMAGE_TYPES.len();
         if victim.hurt(host, DAMAGE_TYPES[pick], damage, owner, owner) != Some(true) {
             let _ = victim.hurt(host, "minecraft:arrow", damage, owner, owner);
@@ -1757,8 +1757,8 @@ fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
     (x * x + y * y + z * z).sqrt()
 }
 
-// Confere os blocos ao longo do caminho, de SWEEP_STEP em SWEEP_STEP, e um pouco alem do fim: o bloco onde a
-// bala parou (vidro, Glowstone...) fica logo depois do ponto em que ela foi detida.
+// Checks the blocks along the path, every SWEEP_STEP, and a little past the end: the block where the
+// bullet stopped (glass, Glowstone...) is just beyond the point where it was held.
 fn sweep(
     host: &mut dyn ServerHost,
     level: LevelRef,
@@ -1799,7 +1799,7 @@ fn sweep(
     }
 }
 
-// Quebra o bloco se for fragil: nao e ar nem planta solta, a dureza e baixa e ele nao esta na tag de excecoes.
+// Breaks the block if fragile: not air nor a loose plant, low hardness and not in the exception tag.
 fn break_if_fragile(
     host: &mut dyn ServerHost,
     level: LevelRef,
@@ -1828,7 +1828,7 @@ fn break_if_fragile(
     let Some(key) = level.block(host, pos) else {
         return false;
     };
-    // So quebra com certeza de que o bloco nao esta na lista de excecoes (se a tag nao estiver disponivel, nao quebra).
+    // Only breaks when sure the block is not in the exception list (if the tag is unavailable, nothing breaks).
     if host.block_in_tag(key, BREAKABLE_EXCEPTIONS) != Some(false) {
         return false;
     }
@@ -1844,9 +1844,9 @@ fn break_if_fragile(
     true
 }
 
-// A parte do dano que sobra a esta distancia (em blocos): tudo ate `falloff_start`, `falloff_min` a partir de
-// `falloff_end`. Entre os dois a perda cresce com o quadrado da distancia: o dano cai devagar no comeco e cada vez
-// mais rapido perto do fim, como a trajetoria da bala.
+// Fraction of damage left at this distance (blocks): all up to `falloff_start`, `falloff_min` from
+// `falloff_end` on. Between them the loss grows with the square of the distance: it drops slowly at first and faster
+// near the end, like the bullet's path.
 fn falloff(gun: &Gun, blocks: f64) -> f64 {
     if blocks <= gun.falloff_start {
         1.0

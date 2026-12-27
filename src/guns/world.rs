@@ -8,16 +8,16 @@ const BELLS: &str = "scguns:bullet_rings";
 const TARGETS: &str = "scguns:bullet_targets";
 const IGNITES: &str = "scguns:bullet_ignites";
 const WATER: &str = "scguns:water";
-// Por quantos ticks o alvo acertado solta redstone.
+// How many ticks a hit target gives redstone.
 const TARGET_TICKS: u32 = 20;
-// O alcance do barulho de um tiro e a chance de um mob hostil vir atras (os valores do original).
+// Range of a shot's noise and chance of a hostile mob coming after you (the original's values).
 const NOISE_RANGE: f64 = 20.0;
 const AGGRO_CHANCE: f64 = 0.25;
 
-// Os alvos ligados, com os ticks que faltam para desligar.
+// Lit targets, with the ticks left until they turn off.
 static LIT: Mutex<Vec<([i32; 3], u32)>> = Mutex::new(Vec::new());
 
-// O som do tiro num bloco, pelas tags (o que nao estiver em nenhuma soa como pedra).
+// Shot sound on a block, by tag (anything in none sounds like stone).
 const SOUNDS: [(&str, &str); 7] = [
     ("scguns:sound_glass", "minecraft:block.glass.hit"),
     ("scguns:sound_metal", "minecraft:block.metal.hit"),
@@ -34,7 +34,7 @@ fn in_tag(host: &dyn Host, level: LevelRef, pos: [i32; 3], tag: &str) -> bool {
         .is_some_and(|key| host.block_in_tag(key, tag) == Some(true))
 }
 
-// A bala bateu no bloco `pos`, no ponto `at`. Devolve se a marca de tiro deve ficar.
+// The bullet hit block `pos` at point `at`. Returns whether the bullet hole should stay.
 pub(super) fn strike(
     host: &mut dyn ServerHost,
     level: LevelRef,
@@ -86,7 +86,7 @@ pub(super) fn strike(
     true
 }
 
-// Lascas do bloco: particulas do item dele.
+// Block chips: particles of its item.
 fn chips(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], at: [f64; 3]) {
     let Some(block) = level.block(host, pos) else {
         return;
@@ -120,7 +120,7 @@ fn particle_key(name: &str) -> Option<ParticleKey> {
         .map(|(_, key)| *key)
 }
 
-// Desliga os alvos cujo tempo acabou.
+// Turns off targets whose time ran out.
 pub(super) fn tick(host: &mut dyn ServerHost) {
     let mut lit = std::mem::take(&mut *LIT.guard());
     lit.retain_mut(|(pos, left)| {
@@ -133,7 +133,7 @@ pub(super) fn tick(host: &mut dyn ServerHost) {
     LIT.guard().extend(lit);
 }
 
-// A agua freia a bala e levanta um respingo onde ela entra. Devolve se ela ainda tem forca para seguir.
+// Water slows the bullet and splashes where it enters. Returns whether it still has strength to go on.
 pub(super) fn water(
     host: &mut dyn ServerHost,
     level: LevelRef,
@@ -176,7 +176,7 @@ pub(super) fn water(
     bullet.velocity.iter().map(|value| value * value).sum::<f64>() > 0.6
 }
 
-// O barulho de um tiro de jogador: sensores de sculk ouvem, bichos fogem e hostis podem vir atras.
+// The noise of a player's shot: sculk sensors hear it, animals flee and hostile mobs may come.
 pub(super) fn noise(host: &mut dyn ServerHost, level: LevelRef, shooter: PlayerRef) {
     let entity = shooter.entity();
     let _ = entity.game_event(host, "minecraft:projectile_shoot");

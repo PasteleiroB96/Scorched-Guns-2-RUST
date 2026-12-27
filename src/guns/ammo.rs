@@ -5,7 +5,7 @@ use super::*;
 use std::collections::BTreeMap;
 
 const LOADED_AMMO: &str = "loaded_ammo";
-// O espaco da mao esquerda no inventario: como nas flechas, ela vale primeiro.
+// Off hand slot in the inventory: as with arrows, it counts first.
 const OFFHAND: u32 = 40;
 
 pub(super) struct Ammo {
@@ -13,14 +13,14 @@ pub(super) struct Ammo {
     fits: Vec<String>,
     damage: f64,
     bonus: Vec<(String, f64)>,
-    // (efeito, ticks, nivel a partir de 0)
+    // (effect, ticks, level from 0)
     effects: Vec<(String, i32, i32)>,
     fire: i32,
     freeze: i32,
 }
 
 static AMMO: RwLock<BTreeMap<String, Arc<Ammo>>> = RwLock::new(BTreeMap::new());
-// Os pares (tiro, alvo) que ja receberam os efeitos: uma vez por tiro, e nao por pelota.
+// (shot, target) pairs that already got the effects: once per shot, not per pellet.
 static AFFECTED: Mutex<Vec<(u64, u128)>> = Mutex::new(Vec::new());
 
 fn read(id: &str, json: &Value) -> Ammo {
@@ -96,7 +96,7 @@ pub(super) fn register(event: &mut AddServerReloadListenersEvent<'_>) {
     }
 }
 
-// As municoes que uma arma aceita: a do campo `ammo` dela, se houver; se nao, todas as que cabem no tipo dela.
+// Ammo a gun accepts: its `ammo` field if present; otherwise all that fit its type.
 fn accepted(gun: &Gun) -> Vec<String> {
     if let Some(only) = &gun.ammo {
         return vec![only.clone()];
@@ -121,7 +121,7 @@ fn is_item(host: &dyn Host, stack: &ItemStack, id: &str) -> bool {
         == Some(stack.item())
 }
 
-// A municao que ja esta dentro da arma.
+// The ammo already inside the gun.
 pub(super) fn loaded_in(gun: &Gun, held: &ItemStack) -> Option<String> {
     let data = crate::blueprint::stored_data(held);
     let stored = data.get(&LOADED_AMMO.into())?;
@@ -142,7 +142,7 @@ pub(super) fn default_for(gun: &Gun) -> String {
         .unwrap_or_else(|| DEFAULT_AMMO.to_string())
 }
 
-// A primeira municao aceita no inventario (a mao esquerda antes).
+// The first accepted ammo in the inventory (off hand first).
 fn first_carried(host: &dyn Host, player: PlayerRef, gun: &Gun) -> Option<String> {
     let mut slots = player.inventory_slots(host)?;
     slots.sort_by_key(|(slot, _)| *slot != OFFHAND);
@@ -154,7 +154,7 @@ fn first_carried(host: &dyn Host, player: PlayerRef, gun: &Gun) -> Option<String
     })
 }
 
-// A municao que a proxima recarga usa: a que ja esta no pente (nao se mistura), ou a primeira que o jogador leva.
+// Ammo the next reload uses: the one in the magazine (no mixing), or the first the player carries.
 pub(super) fn next(
     host: &dyn Host,
     player: PlayerRef,
@@ -163,14 +163,14 @@ pub(super) fn next(
     rounds: i32,
 ) -> Option<String> {
     if rounds > 0 {
-        // Uma arma carregada antes das municoes marcadas leva a primeira aceita.
+        // A gun loaded before ammo was marked takes the first accepted one.
         loaded_in(gun, held).or_else(|| accepted(gun).into_iter().next())
     } else {
         first_carried(host, player, gun)
     }
 }
 
-// Os montes dessa municao no inventario: (espaco, monte), com a mao esquerda na frente.
+// Stacks of this ammo in the inventory: (slot, stack), off hand first.
 pub(super) fn stacks(host: &dyn Host, player: PlayerRef, id: &str) -> Vec<(u32, ItemStack)> {
     let Some(mut slots) = player.inventory_slots(host) else {
         return Vec::new();
@@ -184,7 +184,7 @@ fn get(id: &str) -> Option<Arc<Ammo>> {
     AMMO.read_guard().get(id).cloned()
 }
 
-// A municao de um tiro de jogador. No Criativo, sem nada carregado, vale a que ele leva.
+// Ammo of a player's shot. In Creative, with nothing loaded, the carried one applies.
 pub(super) fn for_shot(
     host: &dyn Host,
     player: PlayerRef,
@@ -200,7 +200,7 @@ pub(super) fn for_shot(
     get(&id?)
 }
 
-// A municao que um mob ou o Manequim leva na outra mao, para os tiros dele.
+// Ammo a mob or the Mannequin holds in its other hand, for its shots.
 pub(super) fn for_mob(host: &mut dyn ServerHost, entity: EntityRef, gun: &Gun) -> Option<Arc<Ammo>> {
     let held = host.living(entity)?.hand_item(host, Hand::Off)?;
     let id = accepted(gun)
@@ -209,7 +209,7 @@ pub(super) fn for_mob(host: &mut dyn ServerHost, entity: EntityRef, gun: &Gun) -
     get(&id)
 }
 
-// Quanto o dano e multiplicado contra este alvo.
+// How much the damage is multiplied against this target.
 pub(super) fn multiplier(host: &dyn ServerHost, ammo: &Ammo, victim: EntityRef) -> f64 {
     let Some(kind) = victim.kind(host).map(|key| key.id(host)) else {
         return ammo.damage;
@@ -225,7 +225,7 @@ pub(super) fn multiplier(host: &dyn ServerHost, ammo: &Ammo, victim: EntityRef) 
     ammo.damage * bonus
 }
 
-// Os efeitos, o fogo e o gelo num alvo acertado.
+// Effects, fire and freezing on a target hit.
 pub(super) fn affect(
     host: &mut dyn ServerHost,
     ammo: &Ammo,
@@ -256,7 +256,7 @@ pub(super) fn affect(
         let _ = victim.set_remaining_fire_ticks(host, ammo.fire);
     }
     if ammo.freeze > 0 {
-        // O jogo so fere quem passa de 140 ticks congelando.
+        // The game only hurts past 140 ticks of freezing.
         let _ = victim.set_ticks_frozen(host, ammo.freeze + 140);
     }
 }

@@ -13,10 +13,10 @@ impl ItemPart for Blueprint {
         host: HostSide<'_>,
         event: &mut UseItemEvent<'_>,
     ) -> Option<InteractionResult> {
-        // A tela abre no cliente, e so com o Projeto na mao principal (e nela que a receita e gravada).
+        // The screen opens on the client, only with the blueprint in the main hand (the recipe is stored there).
         if let HostSide::Client(host) = host {
             if !matches!(event.hand, Hand::Off) {
-                // A pagina da receita que o Projeto ja guarda (ou a primeira).
+                // The page of the recipe the blueprint already holds (or the first).
                 let set = active(&event.stack)
                     .and_then(|id| bench::defs().iter().position(|def| def.result == id));
                 crate::blueprint_screen::open(host, set.unwrap_or(0), set);
@@ -26,7 +26,7 @@ impl ItemPart for Blueprint {
     }
 }
 
-// A receita gravada no item, se houver: o id do resultado (scguns:musket).
+// The recipe stored in the item, if any: the result id (scguns:musket).
 pub(crate) fn active(stack: &ItemStack) -> Option<String> {
     let nbt = stack.components()?.as_nbt();
     let Tag::Compound(data) = nbt.get(&"minecraft:custom_data".into())? else {
@@ -38,7 +38,7 @@ pub(crate) fn active(stack: &ItemStack) -> Option<String> {
     Some(String::from_utf16_lossy(&id.0))
 }
 
-// O item que mostra um ingrediente: a tabua de uma tag aparece como carvalho.
+// The item shown for an ingredient: a tag of planks shows as oak.
 pub(crate) fn display_id(id: &str) -> &str {
     if id == "#minecraft:planks" {
         "minecraft:oak_planks"
@@ -47,8 +47,8 @@ pub(crate) fn display_id(id: &str) -> &str {
     }
 }
 
-// A mensagem da tela do Projeto Antigo: o jogador pede para gravar a receita da pagina `page` no Projeto que
-// segura na mao principal. O servidor confere tudo, nao confia no que veio.
+// Message from the Antique Blueprint screen: the player asks to store the recipe of page `page` in the blueprint
+// held in the main hand. The server checks everything and does not trust what arrived.
 pub fn received(page: i32, cx: &mut dyn IPayloadContext) -> Result<(), String> {
     let player = cx.player().map_err(|_| "sem jogador".to_string())?;
     let host = cx.server_host().map_err(|_| "sem servidor".to_string())?;
@@ -76,7 +76,7 @@ fn set_recipe(host: &mut dyn ServerHost, player: PlayerRef, page: usize) {
         return;
     }
     if save(host, player, &held, def.result) {
-        // O som do bibliotecario trabalhando no atril, tocado no servidor na posicao do jogador.
+        // The librarian's lectern sound, played on the server at the player's position.
         if let (Some(level), Some(at)) = (player.level(host), player.entity().position(host)) {
             let _ = level.play_sound(
                 host,
@@ -90,7 +90,7 @@ fn set_recipe(host: &mut dyn ServerHost, player: PlayerRef, page: usize) {
     }
 }
 
-// Tudo o que o item ja guarda em custom_data (a receita antiga, dados de outros mods...).
+// Everything the item already keeps in custom_data (the old recipe, data from other mods...).
 pub(crate) fn stored_data(stack: &ItemStack) -> Compound {
     let Some(components) = stack.components() else {
         return Compound::new();
@@ -102,9 +102,9 @@ pub(crate) fn stored_data(stack: &ItemStack) -> Compound {
     }
 }
 
-// Grava a receita escolhida no projeto da mao principal, sem apagar o resto do custom_data. Devolve se gravou.
-// Escreve direto no espaco do inventario (player.set_inventory_slot): retirar e colocar com ItemPlace nao
-// serve no Criativo, onde o jogo trata a mao como infinita e o projeto antigo ficava e uma copia aparecia.
+// Stores the chosen recipe in the main hand blueprint without erasing the rest of custom_data. Returns whether it did.
+// Writes straight to the inventory slot (player.set_inventory_slot): taking and placing with ItemPlace does not
+// work in Creative, where the game treats the hand as endless: the old blueprint stayed and a copy appeared.
 fn save(host: &mut dyn ServerHost, player: PlayerRef, held: &ItemStack, result: &str) -> bool {
     let mut data = stored_data(held);
     data.insert("recipe".into(), Tag::String(result.into()));
@@ -114,7 +114,7 @@ fn save(host: &mut dyn ServerHost, player: PlayerRef, held: &ItemStack, result: 
     if new.apply_components(&patch).is_err() {
         return false;
     }
-    // A mao principal e o espaco selecionado da barra de atalhos (0 a 8).
+    // The main hand is the selected hotbar slot (0 to 8).
     let Some(slot) = player.selected_slot(host) else {
         return false;
     };

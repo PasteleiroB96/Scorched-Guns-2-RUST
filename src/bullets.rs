@@ -5,24 +5,24 @@ use crate::locks::MutexExt;
 use mod_api::*;
 use std::sync::Mutex;
 
-// Folga em volta da caixa do alvo, como a flecha do jogo tem.
+// Margin around the target's box, like the game's arrow has.
 const HIT_MARGIN: f64 = 0.3;
-// Comprimento (blocos) e meia largura do rastro, e a cor dele (ARGB).
+// Trail length (blocks), half width and color (ARGB).
 const TRAIL_LENGTH: f64 = 4.0;
 const TRAIL_HALF: f64 = 0.025;
 const TRAIL_COLOR: u32 = 0xD0FF_E29A;
-// A marca de tiro: o lado de cada "pixel" dela, as cores (miolo e lascas) e quanto dura (ticks).
+// Bullet hole: side of each of its "pixels", colors (core and chips) and lifetime (ticks).
 const HOLE_PIXEL: f64 = 0.026;
 const HOLE_CORE: u32 = 0xF008_0605;
 const HOLE_RIM: u32 = 0xC018_120E;
 const HOLE_CHIP: u32 = 0x8030_2620;
 const HOLE_TICKS: u32 = 200;
 const MAX_HOLES: usize = 128;
-// Ate onde o zunido se ouve, e a que distancia minima o trecho tem de ter comecado (para nao zunir no atirador).
+// How far the flyby is heard, and the minimum distance the segment must start at (so it does not whizz at the shooter).
 const FLYBY_RANGE: f64 = 2.5;
 const FLYBY_FROM: f64 = 5.0;
 
-// Um trecho do voo de uma bala, o que ela percorreu num tick.
+// A segment of a bullet's flight, what it covered in one tick.
 #[derive(Clone, Copy)]
 pub struct Tracer {
     pub from: [f64; 3],
@@ -59,7 +59,7 @@ impl PayloadCodec for Tracer {
     }
 }
 
-// Os trechos de uma leva, numa mensagem so.
+// The segments of a batch, in one message.
 pub struct Tracers(pub Vec<Tracer>);
 
 const MAX_TRACERS: usize = 256;
@@ -88,7 +88,7 @@ impl PayloadCodec for Tracers {
 }
 
 static MESSAGE: Mutex<Option<ToClient<Tracers>>> = Mutex::new(None);
-// No cliente: os trechos recem-chegados (e se ja foram ouvidos) e as marcas (ponto, normal, idade).
+// Client side: newly arrived segments (and whether they were heard) and holes (point, normal, age).
 static TRACERS: Mutex<Vec<(Tracer, bool)>> = Mutex::new(Vec::new());
 type Hole = ([f64; 3], [f64; 3], u32, Vec<(i32, i32, u32)>);
 static HOLES: Mutex<Vec<Hole>> = Mutex::new(Vec::new());
@@ -127,7 +127,7 @@ fn received(tracer: Tracer) -> Result<(), String> {
     Ok(())
 }
 
-// Um tick do cliente: toca o zunido dos trechos novos, descarta os ja mostrados e envelhece as marcas.
+// A client tick: plays the flyby of new segments, drops those already shown and ages the holes.
 pub fn client_tick(host: &mut dyn ClientHost) {
     let ear = host.camera().map(|camera| camera.position);
     let mut sound_at = None;
@@ -170,7 +170,7 @@ pub fn render(event: &mut RenderLevelStageEvent<'_>) {
         let direction = scale(path, 1.0 / total);
         let travelled = total * partial;
         let head = add(tracer.from, scale(direction, travelled));
-        // No primeiro trecho o rastro nao passa para tras do cano.
+        // On the first segment the trail does not reach behind the muzzle.
         let tail_length = if tracer.first {
             travelled.min(TRAIL_LENGTH)
         } else {
@@ -190,7 +190,7 @@ pub fn render(event: &mut RenderLevelStageEvent<'_>) {
         ));
     }
     for &(at, normal, _, ref pixels) in HOLES.guard().iter() {
-        // De longe nem da para ver.
+        // Too far to be seen.
         if length(sub(at, camera)) > 48.0 {
             continue;
         }
@@ -201,7 +201,7 @@ pub fn render(event: &mut RenderLevelStageEvent<'_>) {
         };
         let right = cross(helper, normal);
         let up = cross(normal, right);
-        // Um pouco para fora da face, para nao brigar com ela.
+        // Slightly out of the face, so they do not fight each other.
         let center = add(at, scale(normal, 0.005));
         for &(x, y, color) in pixels {
             let low = add(
@@ -230,14 +230,14 @@ pub fn render(event: &mut RenderLevelStageEvent<'_>) {
     }
 }
 
-// O numero que decide o desenho de uma marca: o mesmo ponto sempre da o mesmo furo.
+// The number that decides a hole's drawing: the same point always gives the same hole.
 fn seed_of(at: [f64; 3]) -> u64 {
     at.iter().fold(0x9E37_79B9_7F4A_7C15, |seed, value| {
         (seed ^ value.to_bits()).wrapping_mul(0x0100_0000_01B3)
     })
 }
 
-// Um furo irregular em "pixels" numa grade de -2 a 2: o miolo escuro, a borda quase toda e algumas lascas em volta.
+// An irregular hole in "pixels" on a grid from -2 to 2: dark core, most of the rim and a few chips around.
 fn hole_pixels(seed: u64) -> Vec<(i32, i32, u32)> {
     let mut pixels = Vec::new();
     let mut bits = seed;
@@ -294,8 +294,8 @@ fn closest_point(from: [f64; 3], to: [f64; 3], point: [f64; 3]) -> [f64; 3] {
     add(from, scale(path, t.clamp(0.0, 1.0)))
 }
 
-// A normal da face acertada: o eixo em que o ponto esta mais perto de um numero inteiro (a face de um bloco), virada
-// contra a direcao da bala.
+// Normal of the face hit: the axis where the point is closest to a whole number (a block face), turned
+// against the bullet's direction.
 fn face_normal(at: [f64; 3], direction: [f64; 3]) -> [f64; 3] {
     let gap = |axis: usize| {
         if direction[axis].abs() < 1e-9 {
@@ -315,7 +315,7 @@ fn face_normal(at: [f64; 3], direction: [f64; 3]) -> [f64; 3] {
     normal
 }
 
-// Onde o trecho `from`-`to` entra na caixa (com a folga), de 0 a 1, ou nada.
+// Where segment `from`-`to` enters the box (with the margin), from 0 to 1, or nothing.
 pub fn hit_box(from: [f64; 3], to: [f64; 3], corners: [[f64; 3]; 2]) -> Option<f64> {
     let (mut enter, mut exit) = (0.0_f64, 1.0_f64);
     for axis in 0..3 {

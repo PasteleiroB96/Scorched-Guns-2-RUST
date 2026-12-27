@@ -42,7 +42,7 @@ pub(crate) struct Def {
     pub(crate) needs: [Option<&'static str>; INPUTS],
 }
 
-// Gerado das receitas do mod original (scguns:gun_bench): cada espaco pede exatamente o que a receita diz.
+// Generated from the original mod's recipes (scguns:gun_bench): each slot needs exactly what the recipe says.
 static DEFS: &[Def] = &[
     Def { result: "scguns:musket", count: 1, blueprint: "scguns:antique_blueprint", needs: [None, None, None, None, Some("minecraft:flint"), Some("minecraft:cobblestone"), Some("scguns:stone_gun_barrel"), Some("scguns:stone_gun_barrel"), Some("#minecraft:planks"), Some("#minecraft:planks")] },
     Def { result: "scguns:flintlock_pistol", count: 1, blueprint: "scguns:antique_blueprint", needs: [None, None, None, None, Some("minecraft:flint"), Some("minecraft:cobblestone"), Some("scguns:stone_gun_barrel"), None, Some("#minecraft:planks"), Some("#minecraft:planks")] },
@@ -51,13 +51,13 @@ static DEFS: &[Def] = &[
     Def { result: "scguns:doublet", count: 1, blueprint: "scguns:antique_blueprint", needs: [None, None, Some("minecraft:stone"), Some("scguns:stone_gun_barrel"), Some("minecraft:flint"), Some("minecraft:cobblestone"), Some("minecraft:stone"), Some("scguns:stone_gun_barrel"), Some("#minecraft:planks"), Some("#minecraft:planks")] },
 ];
 
-// As receitas que a bancada conhece, para o Projeto Antigo mostrar.
+// The recipes the bench knows, for the Antique Blueprint to show.
 pub(crate) fn defs() -> &'static [Def] {
     DEFS
 }
 
 struct Recipe {
-    // O id do resultado (scguns:musket), para comparar com a receita gravada no projeto.
+    // Result id (scguns:musket), compared with the recipe stored in the blueprint.
     id: &'static str,
     blueprint: Ingredient,
     slots: Vec<Option<Ingredient>>,
@@ -107,13 +107,13 @@ impl BenchRecipes {
         *self.published.write_guard() = next;
     }
 
-    // A receita que bate com os espacos agora: o resultado e quais espacos gastam um item.
+    // The recipe matching the slots now: the result and which slots spend one item.
     fn find(&self, host: &dyn Host, items: &[Option<ItemStack>]) -> Option<(ItemStack, Vec<usize>)> {
         if items.len() < BENCH_SLOTS {
             return None;
         }
         let blueprint = items[BLUEPRINT].as_ref()?;
-        // So se fabrica a arma da receita gravada no projeto; sem receita definida, nada se fabrica.
+        // Only the gun of the recipe stored in the blueprint can be made; without one, nothing is made.
         let chosen = crate::blueprint::active(blueprint)?;
         let table = self.published.read_guard();
         let recipe = table.iter().find(|r| {
@@ -136,8 +136,8 @@ pub struct GunBench {
 
 #[mod_api::horizon_part]
 impl BlockPart for GunBench {
-    // A bancada vira de frente para quem a coloca: a direcao sai do yaw do jogador (0 = ele olha para o
-    // sul, entao a frente do bloco aponta para o norte).
+    // The bench faces whoever places it: the direction comes from the player's yaw (0 = looking
+    // south, so the front of the block points north).
     fn state_for_placement(
         &self,
         host: &dyn LevelHost,
@@ -156,8 +156,8 @@ impl BlockEntityPart for GunBench {
         event.ticks = true;
     }
 
-    // A cada tick: se os espacos batem com uma receita, poe a arma no resultado; quando o jogador a retira,
-    // gasta um de cada ingrediente (o blueprint fica).
+    // Every tick: if the slots match a recipe, puts the gun in the result; when the player takes it,
+    // one of each ingredient is spent (the blueprint stays).
     fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
         let entity = &mut event.entity;
         if entity.items.len() < BENCH_SLOTS {
@@ -221,8 +221,8 @@ impl BlockEntityPart for GunBench {
     }
 }
 
-// O espaco do blueprint so aceita o blueprint Antique (por enquanto o unico), e os espacos de ingredientes
-// nao o aceitam. Assim o Shift+clique manda o blueprint para o espaco dele, e nao para o primeiro livre.
+// The blueprint slot only takes the Antique blueprint (the only one for now), and the ingredient slots
+// refuse it. So Shift+click sends the blueprint to its own slot, not to the first free one.
 pub struct BenchMenu;
 
 #[mod_api::horizon_part]

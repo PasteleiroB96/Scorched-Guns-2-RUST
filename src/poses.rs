@@ -6,7 +6,7 @@ use mod_api::*;
 use std::sync::Mutex;
 
 const STEP: f32 = 5.0;
-// De -90 (olhando para cima) a 90 graus.
+// From -90 (looking up) to 90 degrees.
 const STEPS: usize = 37;
 
 static POSES: Mutex<Vec<CustomArmPose>> = Mutex::new(Vec::new());
@@ -19,7 +19,7 @@ pub fn register(registrar: &mut dyn Registrar) {
     }
 }
 
-// A pose da mao que segura uma arma cujo modelo pede `"pose": "point"`.
+// Pose of the hand holding a gun whose model asks for `"pose": "point"`.
 pub fn choose(host: &dyn ClientHost, event: &mut GetArmPoseEvent<'_>) -> Option<ArmPose> {
     let gun = guns::gun_id(host, event.stack)?;
     if !animation::points_arm(&gun) {
@@ -35,7 +35,7 @@ pub fn apply(event: &mut ArmPoseTransformEvent<'_>) {
         return;
     };
     let pitch = (step as f32 * STEP - 90.0).to_radians();
-    // Um quarto de volta leva o braco para a frente; o pequeno giro traz a mao para o meio, como na mira do arco.
+    // A quarter turn brings the arm forward; the small turn brings the hand to the middle, as when aiming a bow.
     let lift = pitch - std::f32::consts::FRAC_PI_2;
     if event.right_arm {
         event.angles.right = [lift, -0.1, 0.0];
