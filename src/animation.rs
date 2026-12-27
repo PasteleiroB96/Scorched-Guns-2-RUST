@@ -791,6 +791,18 @@ pub fn has_model(gun: &str) -> bool {
     MODELS.read_guard().contains_key(gun)
 }
 
+// What the hand that is not holding the gun does in first person: the item it carries (two handed guns only) and its
+// swing when interacting with something (0 to 1).
+#[derive(Clone, Copy, Default)]
+pub struct OtherHand<'a> {
+    pub item: Option<&'a ItemStack>,
+    pub swing: f32,
+}
+
+// How far (blocks, along the arm) and how much (degrees) the arm reaches when interacting.
+const REACH: f32 = 0.2;
+const REACH_TURN: f32 = 25.0;
+
 // Draws the first person gun with boxes instead of the game's drawing. `translation` and `rotation` are the aim
 // and kick pose (from `apply`), `side` is 1 for a right main hand and -1 for a left one, and `equip` is how far the
 // item is lowered while switching. The pose stack of `draw` starts in hand space, without the game's pose or item
@@ -805,6 +817,7 @@ pub fn draw_model(
     equip: f32,
     partial: f32,
     skin: Option<(&str, bool)>,
+    other_hand: OtherHand<'_>,
 ) -> bool {
     let models = MODELS.read_guard();
     let Some(model) = models.get(gun) else {
@@ -827,7 +840,13 @@ pub fn draw_model(
         for (name, pivot) in &model.arms {
             for &root in &model.roots {
                 at_bone(draw, model, &poses, root, name, &mut |draw, bone| {
-                    draw_arm(draw, model, bone, *pivot, name.starts_with("left"), sprite, slim)
+                    let left = name.starts_with("left");
+                    let hand = if left {
+                        other_hand
+                    } else {
+                        OtherHand::default()
+                    };
+                    draw_arm(draw, model, bone, *pivot, left, sprite, slim, hand)
                 });
             }
         }
@@ -937,6 +956,7 @@ fn draw_arm(
     left: bool,
     sprite: &str,
     slim: bool,
+    hand: OtherHand<'_>,
 ) {
     let (scale, shift) = if left { LEFT_ARM } else { RIGHT_ARM };
     let pivot = pivot.map(|value| value / 16.0);
@@ -947,6 +967,24 @@ fn draw_arm(
         scale[axis] * (pivot[axis] + shift[axis]) - pivot[axis]
     }));
     draw.scale(scale);
+    // Interacting with something: this arm reaches forward and comes back (the gun hand stays firm).
+    let reach = (hand.swing.clamp(0.0, 1.0) * std::f32::consts::PI).sin();
+    if reach > 0.001 {
+        draw.translate([0.0, REACH * reach, 0.0]);
+        draw.rotate_about([1.0, 0.0, 0.0], -REACH_TURN * reach, [0.0; 3]);
+    }
+    // The off hand item sits on the second pixel from the tip of the arm (the last one is the fingers), turned as the
+    // game turns a held item. The arm is stretched unevenly; the item is not.
+    if let Some(stack) = hand.item {
+        let center = if slim { 0.5 } else { 1.0 };
+        draw.push();
+        draw.translate([center / 16.0, 8.5 / 16.0, -2.0 / 16.0]);
+        draw.scale([1.0, scale[0] / scale[1], scale[0] / scale[2]]);
+        draw.rotate_about([1.0, 0.0, 0.0], -90.0, [0.0; 3]);
+        draw.rotate_about([0.0, 1.0, 0.0], 180.0, [0.0; 3]);
+        draw.item(stack, ItemDisplayContext::ThirdPersonLeftHand, None, 0);
+        draw.pop();
+    }
     // The player arm box, in texels, as in the game's model.
     let width = if slim { 3.0 } else { 4.0 };
     let x = if left {

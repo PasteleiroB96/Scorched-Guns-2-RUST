@@ -692,13 +692,40 @@ fn view_bob(host: &dyn ClientHost) -> [f32; 2] {
 // The largest bob accepted (blocks): a bigger value is not walking bob.
 const BOB_LIMIT: f32 = 0.25;
 
+// Swing progress of each hand in the last frame (f32 bits).
+static MAIN_SWING: AtomicU32 = AtomicU32::new(0);
+static OFF_SWING: AtomicU32 = AtomicU32::new(0);
+
+// Whether this off hand item is shown in the support hand of the gun: two handed guns (the short ones point with one
+// arm), with a model and arms to draw. Shields stay as the game draws them.
+fn goes_in_support_hand(host: &dyn ClientHost, gun: &str, stack: &ItemStack) -> bool {
+    let shield = Identifier::parse("minecraft:shield")
+        .ok()
+        .and_then(|id| host.item_key(&id));
+    animation::has_model(gun)
+        && !animation::points_arm(gun)
+        && host.local_player_arm_skin().is_some()
+        && shield != Some(stack.item())
+}
+
 // The gun in the main hand, first person, every frame: if it is one of ours, the animation engine
 // adds aim and kick to the hand pose.
 pub fn render_hand(host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) -> Flow {
     if matches!(event.render.hand, Hand::Off) {
         // Off hand: if the main one holds one of our guns, its item sinks while aiming.
+        OFF_SWING.store(event.render.swing.to_bits(), AtomicOrdering::Relaxed);
         if let Some(gun) = held_gun(host) {
+            // With a two handed gun the item is drawn in the gun's support hand (below), not on the screen.
+            let carried = event.render.stack;
+            if carried.is_some_and(|stack| goes_in_support_hand(host, &gun, stack)) {
+                return Flow::Cancel;
+            }
             animation::offhand(&gun, &mut event.render.translation);
+            // One handed gun: the free hand's item is what reaches out on an interaction.
+            let swing = f32::from_bits(MAIN_SWING.load(AtomicOrdering::Relaxed));
+            let reach = (swing.clamp(0.0, 1.0) * std::f32::consts::PI).sin();
+            event.render.translation[1] += 0.1 * reach;
+            event.render.translation[2] -= 0.15 * reach;
         }
         return Flow::Continue;
     }
@@ -710,6 +737,18 @@ pub fn render_hand(host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) -
     };
     let Some(gun) = gun_id(host, stack) else {
         return Flow::Continue;
+    };
+    // The gun hand never swings (attacks are cancelled): any swing here is an interaction, done by the other hand.
+    MAIN_SWING.store(event.render.swing.to_bits(), AtomicOrdering::Relaxed);
+    let off_swing = f32::from_bits(OFF_SWING.load(AtomicOrdering::Relaxed));
+    let carried = host
+        .local_player()
+        .and_then(|player| host.living(player.entity()))
+        .and_then(|living| living.hand_item(host, Hand::Off))
+        .filter(|stack| goes_in_support_hand(host, &gun, stack));
+    let other_hand = animation::OtherHand {
+        item: carried.as_ref(),
+        swing: event.render.swing.max(off_swing),
     };
     let is_aiming = aiming(host).is_some();
     let left_handed = host.gui_options().main_hand_left;
@@ -743,6 +782,7 @@ pub fn render_hand(host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) -
             equip,
             partial,
             host.local_player_arm_skin(),
+            other_hand,
         ) {
             return Flow::Cancel;
         }

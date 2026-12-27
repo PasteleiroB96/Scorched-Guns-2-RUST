@@ -8,6 +8,7 @@
 - Built for Minecraft 26.4.1.
 - All code comments in English.
 - Fixed the first person gun sway on jumps and falls.
+- First person: with a two handed gun the off hand item is held in the gun's support hand (not shields), and interactions are done by the off hand.
 - Gun information in the tooltip, a basic gun with ammo in the bonus chest, camera tilt when strafing (with a setting) and first person gun sway on jumps and falls.
 
 ## 0.15.19
