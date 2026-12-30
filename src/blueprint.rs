@@ -1,5 +1,6 @@
 // The Antique Blueprint item: stores the chosen recipe inside the item. Also `stored_data`, the helper that reads the
-// custom data of any item. Linked to: blueprint_screen, bench, guns.
+// custom data of any item. Linked to: blueprint_screen, bench, guns/data, guns/ammo, guns/mobs (they use
+// `stored_data`).
 
 use crate::bench;
 use mod_api::*;
@@ -50,8 +51,8 @@ pub(crate) fn display_id(id: &str) -> &str {
 // Message from the Antique Blueprint screen: the player asks to store the recipe of page `page` in the blueprint
 // held in the main hand. The server checks everything and does not trust what arrived.
 pub fn received(page: i32, cx: &mut dyn IPayloadContext) -> Result<(), String> {
-    let player = cx.player().map_err(|_| "sem jogador".to_string())?;
-    let host = cx.server_host().map_err(|_| "sem servidor".to_string())?;
+    let player = cx.player().map_err(|_| "no player".to_string())?;
+    let host = cx.server_host().map_err(|_| "no server".to_string())?;
     if let Ok(page) = usize::try_from(page) {
         set_recipe(host, player, page);
     }

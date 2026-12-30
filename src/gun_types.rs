@@ -1,5 +1,5 @@
 // Presets of `"type"` (pistol, rifle, shotgun): everything a gun file does not say comes from here.
-// Linked to: guns (the reload listener calls `expand` before reading a gun file).
+// Linked to: guns/data (the reload listener calls `expand` before reading a gun file).
 
 use mod_api::serde_json::{self, json, Value};
 
@@ -59,7 +59,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn o_tipo_completa_e_o_arquivo_vale_por_cima() {
+    fn the_type_fills_in_and_the_file_wins() {
         let gun = expand(&json!({ "type": "shotgun", "damage": 18, "shield": { "wear": 3 } }));
         assert_eq!(gun["damage"], 18);
         assert_eq!(gun["heavy"], true);
@@ -68,7 +68,7 @@ mod tests {
     }
 
     #[test]
-    fn particula_em_branco_nao_poe_nada_e_smoke_muda_a_fumaca() {
+    fn blank_particle_adds_nothing_and_smoke_changes_the_smoke() {
         let gun = expand(&json!({ "type": "pistol", "shoot_particles": "" }));
         assert_eq!(gun["particles"], json!([]));
         let gun = expand(&json!({ "type": "shotgun", "smoke": 15 }));

@@ -1,6 +1,8 @@
 // Client side of the bullets: tracers, bullet holes and the flyby sound, plus the network message with the flight
-// segments and the segment/box test. Linked to: guns (the server flies the bullets and sends the segments).
+// segments and the segment/box test. Linked to: guns/flight (the server flies the bullets and sends the segments),
+// guns/client, lib.
 
+use crate::math::{add, box_entry, cross, length, scale, sub};
 use crate::locks::MutexExt;
 use mod_api::*;
 use std::sync::Mutex;
@@ -259,30 +261,6 @@ fn hole_pixels(seed: u64) -> Vec<(i32, i32, u32)> {
     pixels
 }
 
-fn add(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-}
-
-fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-fn scale(a: [f64; 3], by: f64) -> [f64; 3] {
-    [a[0] * by, a[1] * by, a[2] * by]
-}
-
-fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-
-fn length(a: [f64; 3]) -> f64 {
-    (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt()
-}
-
 fn closest_point(from: [f64; 3], to: [f64; 3], point: [f64; 3]) -> [f64; 3] {
     let path = sub(to, from);
     let square = path[0] * path[0] + path[1] * path[1] + path[2] * path[2];
@@ -317,20 +295,11 @@ fn face_normal(at: [f64; 3], direction: [f64; 3]) -> [f64; 3] {
 
 // Where segment `from`-`to` enters the box (with the margin), from 0 to 1, or nothing.
 pub fn hit_box(from: [f64; 3], to: [f64; 3], corners: [[f64; 3]; 2]) -> Option<f64> {
-    let (mut enter, mut exit) = (0.0_f64, 1.0_f64);
-    for axis in 0..3 {
-        let low = corners[0][axis] - HIT_MARGIN;
-        let high = corners[1][axis] + HIT_MARGIN;
-        let step = to[axis] - from[axis];
-        if step.abs() < 1e-12 {
-            if from[axis] < low || from[axis] > high {
-                return None;
-            }
-            continue;
-        }
-        let (a, b) = ((low - from[axis]) / step, (high - from[axis]) / step);
-        enter = enter.max(a.min(b));
-        exit = exit.min(a.max(b));
-    }
-    (enter <= exit).then_some(enter)
+    box_entry(from, to, corners, HIT_MARGIN)
+}
+
+// Removes tracers and bullet holes (no world on the client).
+pub fn clear() {
+    TRACERS.guard().clear();
+    HOLES.guard().clear();
 }

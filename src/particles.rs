@@ -1,5 +1,5 @@
 // The `particles` block of a gun file and the math of the muzzle point and smoke ring. `KNOWN` lists the particle
-// types a gun may use. Linked to: guns, effects.
+// types a gun may use. Linked to: guns/data, guns/firing, effects.
 
 use mod_api::serde_json::Value;
 
@@ -161,20 +161,20 @@ mod tests {
     }
 
     #[test]
-    fn sem_bloco_nao_ha_particulas() {
+    fn no_block_means_no_particles() {
         let particles = GunParticles::read(&json!({ "damage": 3 }));
         assert!(particles.bursts.is_empty());
         assert_eq!(particles.muzzle, [0.0; 3]);
     }
 
     #[test]
-    fn le_as_rajadas_com_os_padroes_e_os_limites() {
+    fn reads_bursts_with_defaults_and_limits() {
         let particles = GunParticles::read(&json!({
             "particles": [
                 { "type": "scguns:muzzle_flash" },
                 { "type": "minecraft:campfire_cosy_smoke", "count": 15, "spread": 0.7 },
                 { "type": "minecraft:smoke", "count": 9999, "spread": 99.0, "speed": -3.0 },
-                { "type": "minecraft:flame", "count": "muitas", "spread": "largo" }
+                { "type": "minecraft:flame", "count": "many", "spread": "wide" }
             ],
             "muzzle": [0.1, -0.2, 0.3]
         }));
@@ -187,12 +187,12 @@ mod tests {
     }
 
     #[test]
-    fn delay_e_offset_de_cada_rajada() {
+    fn delay_and_offset_of_each_burst() {
         let particles = GunParticles::read(&json!({ "particles": [
             { "type": "scguns:gun_smoke", "count": 12, "delay": 5, "offset": [0.1, 0.2, -0.3] },
             { "type": "scguns:muzzle_flash", "delay": 9999, "offset": [99.0, -99.0, 0.0] },
             { "type": "scguns:muzzle_flash", "delay": -4, "offset": [0.1, 0.2] },
-            { "type": "scguns:muzzle_flash", "delay": "logo", "offset": "perto" }
+            { "type": "scguns:muzzle_flash", "delay": "soon", "offset": "near" }
         ]}));
         assert_eq!((particles.bursts[0].delay, particles.bursts[0].offset), (5, [0.1, 0.2, -0.3]));
         assert_eq!((particles.bursts[1].delay, particles.bursts[1].offset), (100, [4.0, -4.0, 0.0])); // clamped to the limits
@@ -201,14 +201,14 @@ mod tests {
     }
 
     #[test]
-    fn o_que_esta_errado_e_ignorado_e_o_resto_segue() {
+    fn wrong_entries_are_ignored_and_the_rest_stays() {
         let particles = GunParticles::read(&json!({
             "particles": [
-                { "type": "minecraft:inexistente" },     // not in the list
-                { "type": "outro:addon" },               // not in the list
+                { "type": "minecraft:missing" },     // not in the list
+                { "type": "other:addon" },               // not in the list
                 { "type": 5 },                           // not text
                 { "count": 3 },                          // no type
-                "texto solto",
+                "loose text",
                 [],
                 { "type": "minecraft:poof", "count": 2 } // the only good one
             ],
@@ -224,20 +224,20 @@ mod tests {
     }
 
     #[test]
-    fn tipos_errados_no_arquivo_inteiro_nao_quebram() {
+    fn wrong_types_in_the_whole_file_do_not_break() {
         for json in [json!({ "particles": 5 }), json!({ "particles": "x" }), json!({ "particles": null }), json!(null), json!([])] {
             assert!(GunParticles::read(&json).bursts.is_empty());
         }
     }
 
     #[test]
-    fn uma_lista_enorme_e_cortada() {
+    fn a_huge_list_is_cut() {
         let list: Vec<Value> = (0..200).map(|_| json!({ "type": "minecraft:smoke" })).collect();
         assert_eq!(GunParticles::read(&json!({ "particles": list })).bursts.len(), MAX_BURSTS);
     }
 
     #[test]
-    fn a_lista_de_tipos_so_tem_nomes_certos() {
+    fn the_type_list_only_has_valid_names() {
         // a repeated or misspelled name would make the game refuse all particles
         let mut sorted: Vec<&str> = KNOWN.to_vec();
         sorted.sort();
@@ -248,7 +248,7 @@ mod tests {
     }
 
     #[test]
-    fn o_anel_fica_no_raio_e_abre_para_fora() {
+    fn the_ring_stays_in_its_radius_and_opens_outwards() {
         for turn in [0.0, 0.25, 0.6, 0.99] {
             let (offset, velocity) = ring_particle(0.7, 0.0, [turn, 0.5, 0.5, 0.5, 0.5, 0.5]);
             assert!((offset[0].hypot(offset[2]) - 0.7).abs() < 1e-9 && offset[1] == 0.0);
@@ -257,7 +257,7 @@ mod tests {
     }
 
     #[test]
-    fn o_ponto_do_cano_segue_o_olhar() {
+    fn the_muzzle_point_follows_the_look() {
         let origin = [10.0, 64.0, -5.0];
         // no adjustment: the point itself
         assert_eq!(muzzle_point(origin, [0.0, 0.0, 1.0], [0.0; 3]), origin);

@@ -1,5 +1,5 @@
 // How the world reacts to a shot: impact sound and chips, bells, targets, TNT, water and noise that alerts mobs.
-// Linked to: guns (`fly`, `shoot`), block tags in `data/scguns/tags/block/`.
+// Linked to: guns/flight (impacts), guns/firing (noise), block tags in `data/scguns/tags/block/`.
 
 use super::*;
 use std::collections::BTreeSet;
@@ -210,4 +210,9 @@ pub(super) fn noise(host: &mut dyn ServerHost, level: LevelRef, shooter: PlayerR
             }
         }
     }
+}
+
+// Forgets the lit targets (the world closed).
+pub(super) fn clear() {
+    LIT.guard().clear();
 }

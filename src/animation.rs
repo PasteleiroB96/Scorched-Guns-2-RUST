@@ -1,5 +1,5 @@
 // First person drawing of the guns: bone models, animation clips, aiming, kick, player arms and muzzle flash, read from
-// `assets/<ns>/gun_animations/`. Linked to: guns (which clip to play), lib (render_hand).
+// `assets/<ns>/gun_animations/`. Linked to: guns/client (which clip to play), lib (render_hand).
 
 use mod_api::serde_json::{self, Value};
 use mod_api::*;
@@ -273,6 +273,13 @@ static AIM_STATE: Mutex<AimState> = Mutex::new(AimState {
 // Client ticks, to time the animations.
 static TICKS: AtomicU32 = AtomicU32::new(0);
 
+// Stops every running clip, kick and flash (no world on the client). The loaded files stay.
+pub fn stop_all() {
+    *CLIP_PLAY.guard() = None;
+    *PLAYING.guard() = None;
+    *LIVE_FLASH.guard() = None;
+}
+
 pub fn tick() {
     TICKS.fetch_add(1, AtomicOrdering::Relaxed);
     tick_flash();
@@ -292,17 +299,14 @@ fn now(partial: f32) -> f32 {
     TICKS.load(AtomicOrdering::Relaxed) as f32 + partial
 }
 
-// Id of the first gun known to the animations for which `matches` says yes (the client knows a gun
-// by its animation files: `aim/` or `shot/`).
-pub fn find_gun(matches: impl Fn(&str) -> bool) -> Option<String> {
+// Ids of the guns that have animation files.
+pub fn gun_ids() -> Vec<String> {
     let aims = AIMS.read_guard();
     let shots = SHOTS.read_guard();
-    let found = aims
-        .keys()
-        .chain(shots.keys())
-        .find(|id| matches(id.as_str()))
-        .cloned();
-    found
+    let mut ids: Vec<String> = aims.keys().chain(shots.keys()).cloned().collect();
+    ids.sort();
+    ids.dedup();
+    ids
 }
 
 // How much the field of view narrows when aiming this gun.
@@ -557,19 +561,22 @@ fn sample(keys: &[Key], time: f32, default: [f32; 3]) -> [f32; 3] {
 }
 
 // Bone poses of the clip playing, by bone name (empty when no clip of this gun is playing).
-fn current_poses(gun: &str, partial: f32) -> BTreeMap<String, BonePose> {
+fn current_poses<'a>(
+    clips: Option<&'a BTreeMap<String, Clip>>,
+    gun: &str,
+    partial: f32,
+) -> BTreeMap<&'a str, BonePose> {
     let mut poses = BTreeMap::new();
-    let clips = CLIPS.read_guard();
-    let Some(clips) = clips.get(gun) else {
+    let Some(clips) = clips else {
         return poses;
     };
     // The `idle` clip is the rest pose (the arms); the clip being played overrides it.
     if let Some(idle) = clips.get("idle") {
         add_poses(&mut poses, idle, 0.0);
     }
-    let play = match CLIP_PLAY.guard().as_ref() {
-        Some(play) if play.gun == gun => play.clone(),
-        _ => return poses,
+    let mut playing = CLIP_PLAY.guard();
+    let Some(play) = playing.as_ref().filter(|play| play.gun == gun) else {
+        return poses;
     };
     let seconds = (now(partial) - play.start).max(0.0) / 20.0 * play.speed;
     let Some(clip) = clips.get(&play.name) else {
@@ -577,17 +584,17 @@ fn current_poses(gun: &str, partial: f32) -> BTreeMap<String, BonePose> {
     };
     if seconds >= clip.length {
         // The clip ended: the bone returns to rest.
-        *CLIP_PLAY.guard() = None;
+        *playing = None;
         return poses;
     }
     add_poses(&mut poses, clip, seconds);
     poses
 }
 
-fn add_poses(poses: &mut BTreeMap<String, BonePose>, clip: &Clip, seconds: f32) {
+fn add_poses<'a>(poses: &mut BTreeMap<&'a str, BonePose>, clip: &'a Clip, seconds: f32) {
     for (bone, tracks) in &clip.bones {
         poses.insert(
-            bone.clone(),
+            bone.as_str(),
             BonePose {
                 rotation: sample(&tracks.rotation, seconds, [0.0, 0.0, 0.0]),
                 position: sample(&tracks.position, seconds, [0.0, 0.0, 0.0]),
@@ -831,7 +838,9 @@ pub fn draw_model(
     draw.translate([HAND_SIDE * side, -HAND_DOWN - 0.6 * equip, -0.72]);
     draw.scale([model.scale, model.scale, model.scale]);
     draw.translate([-0.5, -0.5, -0.5]);
-    let poses = current_poses(gun, partial);
+    // The poses borrow the bone names of the loaded clips, so nothing is copied each frame.
+    let clips = CLIPS.read_guard();
+    let poses = current_poses(clips.get(gun), gun, partial);
     let mut drew = false;
     for &root in &model.roots {
         drew |= draw_bone(draw, model, &poses, root);
@@ -871,11 +880,11 @@ pub fn draw_model(
 fn push_bone(
     draw: &mut dyn BlockEntityDrawContext,
     model: &Model,
-    poses: &BTreeMap<String, BonePose>,
+    poses: &BTreeMap<&str, BonePose>,
     index: usize,
 ) {
     let bone = &model.bones[index];
-    let pose = poses.get(&bone.name).copied();
+    let pose = poses.get(bone.name.as_str()).copied();
     let pivot = [
         bone.pivot[0] / 16.0,
         bone.pivot[1] / 16.0,
@@ -907,7 +916,7 @@ fn push_bone(
 fn at_bone(
     draw: &mut dyn BlockEntityDrawContext,
     model: &Model,
-    poses: &BTreeMap<String, BonePose>,
+    poses: &BTreeMap<&str, BonePose>,
     index: usize,
     name: &str,
     action: &mut dyn FnMut(&mut dyn BlockEntityDrawContext, &Bone),
@@ -1050,7 +1059,7 @@ fn arm_faces(
 fn draw_bone(
     draw: &mut dyn BlockEntityDrawContext,
     model: &Model,
-    poses: &BTreeMap<String, BonePose>,
+    poses: &BTreeMap<&str, BonePose>,
     index: usize,
 ) -> bool {
     let bone = &model.bones[index];
@@ -1141,6 +1150,7 @@ impl ClientReloadListener for Listener {
             *AIMS.write_guard() = aims;
             *MODELS.write_guard() = models;
             *CLIPS.write_guard() = clips;
+            crate::guns::forget_client_items();
         }))
     }
 }

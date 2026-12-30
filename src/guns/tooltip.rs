@@ -1,6 +1,6 @@
 // The lines added to a gun's tooltip, like the original mod: damage, fire mode, ammo type, ammo and type of gun.
 //
-// Linked to: lib.rs (`item_tooltip`), guns.rs (gun data and magazine), ammo.rs (which ammo), lang files (the
+// Linked to: lib.rs (`item_tooltip`), guns/data.rs (gun data and magazine), ammo.rs (which ammo), lang files (the
 // `info.scguns.*`, `fire_mode.*` and `desc.scguns.*` keys come from the original mod).
 //
 // The numbers come from the gun data, which only the server loads: they show in singleplayer and LAN hosts.

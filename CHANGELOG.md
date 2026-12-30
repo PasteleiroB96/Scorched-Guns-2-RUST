@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.0.5
+
+- Performance: the first person animation no longer copies the bone names every frame.
+- Performance: the vanilla crossbow is looked up once when checking whether an item is a gun.
+
+## 1.0.4
+
+- Performance: armed mobs and the mannequin read the player list of the dimension instead of searching all entities.
+- Armed mobs and the mannequin ignore dead players.
+
+## 1.0.3
+
+- Performance: dropped guns now look for a mob to hold them, so empty handed mobs no longer search around them.
+- Performance: the release build is optimized for speed instead of size.
+
+## 1.0.2
+
+- Updated the file header comments and the code map in the README.
+- Fixed the shooter not hearing their own shot (unloaded gun in Creative).
+- Code cleanup, no change in game: `guns.rs` split into smaller files and repeated code shared.
+
+## 1.0.1
+
+- Fixed `horizon-mod.toml` so the launcher can read it (registry only fields removed).
+- Mobs with `NoAI` only hold the gun.
+- Bullets, reloads, armed mobs and other per world state are no longer carried to the next world.
+- Added the missing Antique Blueprint and subtitle texts; "Reloading..." in the HUD is now translated.
+- Less repeated work when checking which item is a gun or ammo.
+- Removed unused files and translated the remaining Portuguese comments and names.
+
 ## 1.0.0
 
 - First full release of the Antique tier: five guns, real bullets with headshots, ammo files, armed mobs, ammo HUD.

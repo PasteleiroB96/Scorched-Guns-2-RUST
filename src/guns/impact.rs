@@ -1,5 +1,5 @@
-// What a bullet does to some blocks: releases bees and bone meal, forces iron doors. Linked to: guns (`fly`,
-// `break_if_fragile`), tag `scguns:bullet_forced_doors`.
+// What a bullet does to some blocks: releases bees and bone meal, forces iron doors.
+// Linked to: guns/flight (`fly`, `break_if_fragile`), tag `scguns:bullet_forced_doors`.
 
 use super::*;
 

@@ -1,4 +1,4 @@
-// Ammo HUD in the bottom right corner and the two messages that feed it. Linked to: guns, guns/ammo, guns/quirks, lib.
+// Ammo HUD in the bottom right corner and the two messages that feed it. Linked to: guns/client, guns/ammo, guns/quirks, lib.
 
 use super::*;
 
@@ -154,7 +154,10 @@ pub fn render(host: &dyn ClientHost, event: &mut RenderGuiPostEvent<'_>) {
     let draw = &mut *event.draw;
     let [width, height] = draw.size();
     let (top, color) = if info.reloading {
-        ("Reloading...".to_string(), YELLOW)
+        let text = host
+            .translate("scguns.hud.reloading")
+            .unwrap_or_else(|| "Reloading...".to_string());
+        (text, YELLOW)
     } else {
         let color = if rounds < 1 { RED } else { WHITE };
         (format!("{rounds} / {}", info.capacity), color)
@@ -176,4 +179,11 @@ pub fn render(host: &dyn ClientHost, event: &mut RenderGuiPostEvent<'_>) {
     {
         draw.item(item, [x - 20.0, y + 1.0], 16.0);
     }
+}
+
+// Forgets what the HUD was showing (no world on the client).
+pub(super) fn clear() {
+    *INFO.guard() = None;
+    *LOADED.guard() = None;
+    *SLOT.guard() = (usize::MAX, 0);
 }

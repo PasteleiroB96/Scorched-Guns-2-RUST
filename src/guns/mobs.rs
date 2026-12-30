@@ -1,5 +1,6 @@
 // Skeletons, zombies and pillagers (modded ones too) pick up dropped guns and shoot. Range and accuracy per family
-// are in `Family::style`. Linked to: guns (bullets), lib (entity tick and death).
+// are in `Family::style`. The dropped gun looks for an empty handed mob or mannequin (`offer`), not the other way round.
+// Linked to: guns/firing, guns/flight (bullets), lib (entity tick and death).
 
 use super::*;
 use crate::effects;
@@ -106,7 +107,7 @@ pub fn entity_tick(host: &mut dyn ServerHost, event: &mut EntityTickPostEvent<'_
     }
     if event.kind == "minecraft:item" {
         if let Some(item) = host.entity(id) {
-            mannequin::offer(host, item, event.dimension);
+            offer(host, item, event.dimension);
         }
         return;
     }
@@ -130,9 +131,6 @@ pub fn entity_tick(host: &mut dyn ServerHost, event: &mut EntityTickPostEvent<'_
         },
         None => {
             ARMED.guard().remove(&id);
-            if slow {
-                pick_up(host, entity, living, event.dimension);
-            }
             return;
         }
     };
@@ -218,7 +216,45 @@ fn original(host: &dyn Host, held: ItemStack) -> ItemStack {
     }
 }
 
-pub(super) fn pick_up(host: &mut dyn ServerHost, entity: EntityRef, living: LivingRef, dimension: &str) {
+// A dropped gun hands itself to an empty handed mob or mannequin nearby. Called from the item's own tick, so mobs
+// do not search around them while there is no gun on the ground.
+fn offer(host: &mut dyn ServerHost, item: EntityRef, dimension: &str) {
+    let Some(dropped) = host.item_entity(item) else {
+        return;
+    };
+    if dropped.pickup_delay(host) != Some(0) {
+        return;
+    }
+    let Some(stack) = dropped.stack(host) else {
+        return;
+    };
+    if gun_for(host, &stack).is_none() {
+        return;
+    }
+    let (Some(at), Some(level)) = (item.position(host), host.level(dimension)) else {
+        return;
+    };
+    let low = [at[0] - 1.5, at[1] - 2.0, at[2] - 1.5];
+    let high = [at[0] + 1.5, at[1] + 0.5, at[2] + 1.5];
+    for entity in level.entities_in(host, low, high).unwrap_or_default() {
+        let Some(kind) = entity.kind(host).map(|key| key.id(host)) else {
+            continue;
+        };
+        let kind: &str = &kind;
+        if kind != mannequin::KIND && family(host, &kind).is_none() {
+            continue;
+        }
+        let Some(living) = host.living(entity) else {
+            continue;
+        };
+        if living.hand_item(host, Hand::Main).is_none() {
+            pick_up(host, entity, living, dimension);
+            return;
+        }
+    }
+}
+
+fn pick_up(host: &mut dyn ServerHost, entity: EntityRef, living: LivingRef, dimension: &str) {
     let (Some(at), Some(level)) = (entity.position(host), host.level(dimension)) else {
         return;
     };
@@ -269,6 +305,11 @@ fn fight(
     let Some(mob) = host.mob(entity) else {
         return;
     };
+    // A NoAI mob only holds the gun: it does not look, aim or shoot.
+    if mob.no_ai(host) == Some(true) {
+        state.last = None;
+        return;
+    }
     let (Some(eye), Some(level)) = (entity.eye_position(host), host.level(dimension)) else {
         return;
     };
@@ -500,4 +541,10 @@ pub fn death(host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flo
         let _ = entity.spawn_at_location(host, gun, 0.5);
     }
     Flow::Continue
+}
+
+// Forgets the armed mobs and the last player search (the world closed).
+pub(super) fn clear() {
+    ARMED.guard().clear();
+    *SEEN.guard() = None;
 }

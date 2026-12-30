@@ -1,5 +1,5 @@
 // Gun sounds that follow whoever made them, and the smoke ring, both built on the client from a short message.
-// Linked to: guns, guns/mobs (they send), particles (`ring_particle`).
+// Linked to: guns/client, guns/firing, guns/mobs (they send), particles (`ring_particle`).
 
 use crate::locks::MutexExt;
 use crate::particles::ring_particle;
@@ -177,6 +177,13 @@ pub fn play(host: &mut dyn ClientHost, cue: &Cue) {
     }
 }
 
+// Drops the sounds and rings still waiting or following someone (no world on the client).
+pub fn clear() {
+    PLAYING.guard().clear();
+    CUES.guard().clear();
+    RINGS.guard().clear();
+}
+
 pub fn client_tick(host: &mut dyn ClientHost, particle_key: impl Fn(&str) -> Option<ParticleKey>) {
     let mut playing = std::mem::take(&mut *PLAYING.guard());
     playing.retain_mut(|entry| {
@@ -222,7 +229,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn o_volume_segue_a_curva() {
+    fn volume_follows_the_curve() {
         for (distance, expected) in [(0.0, 1.0), (5.0, 0.75), (7.5, 0.375), (10.0, 0.0), (30.0, 0.0)] {
             assert!((loudness(distance, 10.0) - expected).abs() < 1e-9);
         }

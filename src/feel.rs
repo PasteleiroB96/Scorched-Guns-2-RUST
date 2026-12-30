@@ -1,7 +1,7 @@
 // How holding a gun feels on screen, after the original mod: the camera tilts when walking sideways, and the gun in
 // first person sways when jumping or falling.
 //
-// Linked to: lib.rs (`client_tick`, `camera_roll`, `render_hand`, the tilt setting), guns.rs (is a gun in hand, is it
+// Linked to: lib.rs (`client_tick`, `camera_roll`, `render_hand`, the tilt setting), guns/client.rs (is a gun in hand, is it
 // aiming).
 
 use crate::guns;

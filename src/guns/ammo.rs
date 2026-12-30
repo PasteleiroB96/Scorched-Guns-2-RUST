@@ -1,6 +1,7 @@
 // Ammo files (`data/<ns>/ammo/*.json`): which gun types accept them, damage, bonuses and effects.
-// Linked to: guns (loading and firing), guns/hud, guns/mobs.
+// Linked to: guns/data, firing, flight, magazine, hud, tooltip and mobs.
 
+use super::seen::Seen;
 use super::*;
 use std::collections::BTreeMap;
 
@@ -21,7 +22,7 @@ pub(super) struct Ammo {
 
 static AMMO: RwLock<BTreeMap<String, Arc<Ammo>>> = RwLock::new(BTreeMap::new());
 // (shot, target) pairs that already got the effects: once per shot, not per pellet.
-static AFFECTED: Mutex<Vec<(u64, u128)>> = Mutex::new(Vec::new());
+static AFFECTED: Seen = Seen::new();
 
 fn read(id: &str, json: &Value) -> Ammo {
     let number = |value: &Value, default: f64| value.as_f64().unwrap_or(default).max(0.0);
@@ -114,11 +115,9 @@ fn accepted(gun: &Gun) -> Vec<String> {
     }
 }
 
-fn is_item(host: &dyn Host, stack: &ItemStack, id: &str) -> bool {
-    Identifier::parse(id)
-        .ok()
-        .and_then(|id| host.item_key(&id))
-        == Some(stack.item())
+// The item of an ammo id, resolved once before going through several slots.
+fn item_of(host: &dyn Host, id: &str) -> Option<ItemKey> {
+    Identifier::parse(id).ok().and_then(|id| host.item_key(&id))
 }
 
 // The ammo already inside the gun.
@@ -146,11 +145,14 @@ pub(super) fn default_for(gun: &Gun) -> String {
 fn first_carried(host: &dyn Host, player: PlayerRef, gun: &Gun) -> Option<String> {
     let mut slots = player.inventory_slots(host)?;
     slots.sort_by_key(|(slot, _)| *slot != OFFHAND);
-    let ids = accepted(gun);
+    let ids: Vec<(ItemKey, String)> = accepted(gun)
+        .into_iter()
+        .filter_map(|id| Some((item_of(host, &id)?, id)))
+        .collect();
     slots.iter().find_map(|(_, stack)| {
         ids.iter()
-            .find(|id| is_item(host, stack, id))
-            .cloned()
+            .find(|(item, _)| *item == stack.item())
+            .map(|(_, id)| id.clone())
     })
 }
 
@@ -176,7 +178,10 @@ pub(super) fn stacks(host: &dyn Host, player: PlayerRef, id: &str) -> Vec<(u32, 
         return Vec::new();
     };
     slots.sort_by_key(|(slot, _)| *slot != OFFHAND);
-    slots.retain(|(_, stack)| is_item(host, stack, id));
+    let Some(item) = item_of(host, id) else {
+        return Vec::new();
+    };
+    slots.retain(|(_, stack)| stack.item() == item);
     slots
 }
 
@@ -205,7 +210,7 @@ pub(super) fn for_mob(host: &mut dyn ServerHost, entity: EntityRef, gun: &Gun) -
     let held = host.living(entity)?.hand_item(host, Hand::Off)?;
     let id = accepted(gun)
         .into_iter()
-        .find(|id| is_item(host, &held, id))?;
+        .find(|id| item_of(host, id) == Some(held.item()))?;
     get(&id)
 }
 
@@ -236,15 +241,8 @@ pub(super) fn affect(
     let Some(uuid) = victim.uuid(host) else {
         return;
     };
-    {
-        let mut done = AFFECTED.guard();
-        if done.contains(&(shot, uuid)) {
-            return;
-        }
-        if done.len() >= 64 {
-            done.remove(0);
-        }
-        done.push((shot, uuid));
+    if !AFFECTED.first(shot, uuid) {
+        return;
     }
     for (name, ticks, amplifier) in &ammo.effects {
         if let Some(key) = host.effect_key(name) {
@@ -259,4 +257,9 @@ pub(super) fn affect(
         // The game only hurts past 140 ticks of freezing.
         let _ = victim.set_ticks_frozen(host, ammo.freeze + 140);
     }
+}
+
+// Forgets who was already affected by each shot (the world closed). The loaded ammo files stay.
+pub(super) fn clear() {
+    AFFECTED.clear();
 }

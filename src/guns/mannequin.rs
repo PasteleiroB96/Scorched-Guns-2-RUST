@@ -1,5 +1,5 @@
 // Test dummy: right click a `minecraft:mannequin` holding a gun (empty hand) to be shot; sneak to toggle repeat.
-// Linked to: guns, guns/mobs (same firing code), lib.
+// Linked to: guns/mobs (same firing code; it also hands the mannequin a dropped gun), lib.
 
 use super::*;
 use std::collections::BTreeMap;
@@ -62,36 +62,6 @@ pub fn click(host: &mut dyn ServerHost, event: &mut EntityInteractSpecificEvent<
 fn held_gun(host: &mut dyn ServerHost, entity: EntityRef) -> Option<Arc<Gun>> {
     let held = host.living(entity)?.hand_item(host, Hand::Main)?;
     gun_for(host, &held)
-}
-
-// An empty handed mannequin next to a dropped gun picks it up. Called from the item's tick, which surely fires.
-pub(super) fn offer(host: &mut dyn ServerHost, item: EntityRef, dimension: &str) {
-    let Some(dropped) = host.item_entity(item) else {
-        return;
-    };
-    let Some(stack) = dropped.stack(host) else {
-        return;
-    };
-    if gun_for(host, &stack).is_none() {
-        return;
-    }
-    let (Some(at), Some(level)) = (item.position(host), host.level(dimension)) else {
-        return;
-    };
-    let low = [at[0] - 1.5, at[1] - 2.0, at[2] - 1.5];
-    let high = [at[0] + 1.5, at[1] + 0.5, at[2] + 1.5];
-    for entity in level.entities_in(host, low, high).unwrap_or_default() {
-        if entity.kind(host).map(|key| key.id(host)).as_deref() != Some(KIND) {
-            continue;
-        }
-        let Some(living) = host.living(entity) else {
-            continue;
-        };
-        if living.hand_item(host, Hand::Main).is_none() {
-            mobs::pick_up(host, entity, living, dimension);
-            return;
-        }
-    }
 }
 
 // The nearest player, in any game mode except spectator.
@@ -180,4 +150,9 @@ fn step(host: &mut dyn ServerHost, id: u32, state: &mut State) -> bool {
         state.wait = gun.rate.max(10);
     }
     state.repeat
+}
+
+// Forgets the shooting mannequins (the world closed).
+pub(super) fn clear() {
+    ACTIVE.guard().clear();
 }

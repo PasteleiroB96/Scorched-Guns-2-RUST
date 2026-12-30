@@ -1,6 +1,7 @@
 // Per gun interactions: draw time, wet powder, recoil jump, point blank push, candles and campfires.
-// Linked to: guns, guns/hud, guns/world, gun_types.
+// Linked to: guns/firing, guns/flight, guns/hud, guns/world, gun_types.
 
+use super::seen::Seen;
 use super::*;
 
 const PUTS_OUT: &str = "scguns:bullet_puts_out";
@@ -15,7 +16,7 @@ const BOOST: f64 = 0.55;
 // Per player: the selected slot and the game time it was selected.
 static HELD: Mutex<BTreeMap<u128, (usize, i64)>> = Mutex::new(BTreeMap::new());
 // (shot, target) pairs already pushed: once per shot, not per pellet.
-static PUSHED: Mutex<Vec<(u64, u128)>> = Mutex::new(Vec::new());
+static PUSHED: Seen = Seen::new();
 
 fn now(host: &mut dyn ServerHost, player: PlayerRef) -> i64 {
     player
@@ -83,15 +84,8 @@ pub(super) fn point_blank(
     let Some(uuid) = victim.uuid(host) else {
         return;
     };
-    {
-        let mut pushed = PUSHED.guard();
-        if pushed.contains(&(shot, uuid)) {
-            return;
-        }
-        if pushed.len() >= 64 {
-            pushed.remove(0);
-        }
-        pushed.push((shot, uuid));
+    if !PUSHED.first(shot, uuid) {
+        return;
     }
     let way = normalize([velocity[0], 0.0, velocity[2]]);
     let _ = victim.push(host, [way[0] * PUSH, 0.3, way[2] * PUSH]);
@@ -123,4 +117,10 @@ pub(super) fn put_out(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3])
         1.4,
     );
     true
+}
+
+// Forgets the draw times and point blank pushes (the world closed).
+pub(super) fn clear() {
+    HELD.guard().clear();
+    PUSHED.clear();
 }

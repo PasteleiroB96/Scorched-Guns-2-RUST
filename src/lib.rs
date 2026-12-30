@@ -12,6 +12,7 @@ mod loot;
 mod gun_types;
 mod guns;
 mod locks;
+mod math;
 mod particles;
 mod poses;
 mod sounds;
@@ -31,6 +32,7 @@ struct ScGuns {
 impl Hooks for ScGuns {
     fn server_about_to_start(&self, _: &mut dyn ServerHost, _: &mut ServerAboutToStartEvent) {
         self.recipes.clear();
+        guns::clear_world();
     }
 
     fn datapack_sync(&self, host: &mut dyn ServerHost, _: &mut DatapackSyncEvent<'_>) {
@@ -39,6 +41,7 @@ impl Hooks for ScGuns {
 
     fn server_stopped(&self, _: &mut dyn ServerHost, _: &mut ServerStoppedEvent) {
         self.recipes.clear();
+        guns::clear_world();
     }
 
     // The Antique Blueprint's own screen: drawing, clicks and closing on "Done".

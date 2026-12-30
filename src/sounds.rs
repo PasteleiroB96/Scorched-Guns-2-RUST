@@ -1,4 +1,5 @@
-// The `sounds` block of a gun file: fire sound and the timed reload and shot cues. Linked to: guns.
+// The `sounds` block of a gun file: fire sound and the timed reload and shot cues.
+// Linked to: guns/data, guns/firing, guns/magazine.
 
 use mod_api::serde_json::Value;
 
@@ -111,7 +112,7 @@ mod tests {
     use mod_api::serde_json::json;
 
     #[test]
-    fn sem_bloco_vale_o_padrao() {
+    fn no_block_means_the_default() {
         let sounds = GunSounds::read(&json!({ "damage": 10 }));
         assert_eq!(sounds.fire(), DEFAULT_FIRE);
         assert_eq!(sounds.fire_volume(), 1.0);
@@ -119,7 +120,7 @@ mod tests {
     }
 
     #[test]
-    fn o_volume_do_tiro_vale_e_tem_limites() {
+    fn fire_volume_applies_and_has_limits() {
         let volume = |json: Value| GunSounds::read(&json!({ "sounds": json })).fire_volume();
         assert_eq!(volume(json!({ "fire_volume": 2.0 })), 2.0);
         assert_eq!(volume(json!({ "fire_volume": 99 })), 4.0);
@@ -130,13 +131,13 @@ mod tests {
     }
 
     #[test]
-    fn le_o_bloco_completo_e_converte_para_ticks() {
+    fn reads_the_full_block_and_converts_to_ticks() {
         let sounds = GunSounds::read(&json!({ "sounds": {
-            "fire": "scguns:item.meu.tiro",
+            "fire": "scguns:item.my.shot",
             "reload": [[1.5, "scguns:item.rack.rack", 0.8, 1.2], [0.2083, "scguns:item.slap.slap"]],
             "shot": [[0.2083, "scguns:item.gun_sounds.metal"]]
         }}));
-        assert_eq!(sounds.fire(), "scguns:item.meu.tiro");
+        assert_eq!(sounds.fire(), "scguns:item.my.shot");
         // in time order, even if the file is not
         assert_eq!(sounds.reload[0], Cue { at: 4, name: "scguns:item.slap.slap".into(), volume: 1.0, pitch: 1.0 });
         assert_eq!(sounds.reload[1], Cue { at: 30, name: "scguns:item.rack.rack".into(), volume: 0.8, pitch: 1.2 });
@@ -145,12 +146,12 @@ mod tests {
     }
 
     #[test]
-    fn o_que_esta_errado_e_ignorado_e_o_resto_segue() {
+    fn wrong_entries_are_ignored_and_the_rest_stays() {
         let sounds = GunSounds::read(&json!({ "sounds": {
             "fire": "Nome Com Espaco",                          // invalid: back to the default
             "reload": [
                 [0.5, "scguns:item.slap.slap"],                  // ok
-                "texto solto",                                   // not a list
+                "loose text",                                   // not a list
                 [],                                              // empty
                 ["1.0", "scguns:item.rack.rack"],                // seconds as text
                 [-1.0, "scguns:item.rack.rack"],                 // negative
@@ -173,7 +174,7 @@ mod tests {
     }
 
     #[test]
-    fn tipos_errados_no_bloco_inteiro_nao_quebram() {
+    fn wrong_types_in_the_whole_block_do_not_break() {
         for json in [json!({ "sounds": 5 }), json!({ "sounds": "x" }), json!({ "sounds": [1, 2] }), json!({ "sounds": null }), json!(null), json!([])] {
             let sounds = GunSounds::read(&json);
             assert_eq!(sounds.fire(), DEFAULT_FIRE);
@@ -182,13 +183,13 @@ mod tests {
     }
 
     #[test]
-    fn uma_lista_enorme_e_cortada() {
+    fn a_huge_list_is_cut() {
         let list: Vec<Value> = (0..500).map(|i| json!([i as f64 * 0.01, "scguns:item.slap.slap"])).collect();
         assert_eq!(GunSounds::read(&json!({ "sounds": { "reload": list } })).reload.len(), MAX_CUES);
     }
 
     #[test]
-    fn due_pega_so_o_que_passou_neste_intervalo() {
+    fn due_takes_only_what_passed_in_this_interval() {
         let cues = vec![
             Cue { at: 0, name: "a".into(), volume: 1.0, pitch: 1.0 },
             Cue { at: 4, name: "b".into(), volume: 1.0, pitch: 1.0 },
