@@ -14,7 +14,7 @@ side = "both"
 capabilities = ["registries"]
 
 [[versions]]
-version = "1.0.0"
+version = "1.0.5"
 published = "2026-12-27"
 game = "26.4.1"
 file = "scguns.hmod"
