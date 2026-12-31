@@ -47,5 +47,8 @@
   "fire_mode.scguns:semi_automatic": "Bán Tự Động",
   "desc.scguns.pistol": "Pistol",
   "desc.scguns.rifle": "Rifle",
-  "desc.scguns.shotgun": "Shotgun"
+  "desc.scguns.shotgun": "Shotgun",
+  "scguns.blueprint.set_recipe": "Đặt công thức",
+  "scguns.blueprint.recipe_set": "Đã đặt công thức",
+  "scguns.hud.reloading": "Đang nạp đạn..."
 }

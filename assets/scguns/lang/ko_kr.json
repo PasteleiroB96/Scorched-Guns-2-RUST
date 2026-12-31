@@ -47,5 +47,8 @@
   "fire_mode.scguns:semi_automatic": "반자동",
   "desc.scguns.pistol": "Pistol",
   "desc.scguns.rifle": "Rifle",
-  "desc.scguns.shotgun": "Shotgun"
+  "desc.scguns.shotgun": "Shotgun",
+  "scguns.blueprint.set_recipe": "레시피 설정",
+  "scguns.blueprint.recipe_set": "레시피 설정됨",
+  "scguns.hud.reloading": "재장전 중..."
 }

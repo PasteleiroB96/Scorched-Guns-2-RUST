@@ -1,26 +1,16 @@
-# Scorched Guns 2 (Ribs498, GPLv3) portado para o Horizon. Versao de teste: nivel Antigo, com tiro, recarga e animacao em ossos.
+# Scorched Guns 2 (Ribs498, GPLv3) ported to Horizon. Mod manifest read by the Horizon launcher.
 id = "scguns"
-kind = "native-mod"
 name = "Scorched Guns"
-summary = "A port (by now closer to a remake) of Scorched Guns 2 to Horizon (Minecraft Rust Edition, Minecraft 26.4.1)."
 version = "1.0.5"
 description = "Scorched Guns 2 for Horizon: the Antique tier. Gun Bench, five guns with real bullets and headshots, ammo types, armed mobs, and data files to add your own guns and ammo."
 authors = ["Ribs498", "Pastelb96"]
-owners = ["ribs498"]
 license = "GPL-3.0-only"
-source = "https://github.com/PasteleiroB96/Scorched-Guns-2-RUST"
+homepage = "https://github.com/PasteleiroB96/Scorched-Guns-2-RUST"
 api = "0.2"
 side = "both"
 capabilities = ["registries"]
 
-[[versions]]
-version = "1.0.5"
-published = "2026-12-27"
-game = "26.4.1"
-file = "scguns.hmod"
-sha256 = "e4997a06c0e373a57349b2bfb5aebb256beaff2935d573a24fa4e13192ba6452"
-
 [native]
 game = "26.4.1"
-horizon = "0342a42bd8279d6d5ba4b06ef6f3271b797f5667"
+horizon = "b7fad5b4222906033b3a3621924169e9256b1eee"
 mixins = "4b21053b491513f3991272cca1898e39889de06c"

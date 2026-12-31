@@ -47,5 +47,8 @@
   "fire_mode.scguns:semi_automatic": "Напів-Автоматичний",
   "desc.scguns.pistol": "Pistol",
   "desc.scguns.rifle": "Rifle",
-  "desc.scguns.shotgun": "Shotgun"
+  "desc.scguns.shotgun": "Shotgun",
+  "scguns.blueprint.set_recipe": "Задати рецепт",
+  "scguns.blueprint.recipe_set": "Рецепт задано",
+  "scguns.hud.reloading": "Перезаряджання..."
 }

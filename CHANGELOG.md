@@ -2,6 +2,7 @@
 
 ## 1.0.5
 
+- Updated to the Horizon Nightly of 2026-12-31 (b7fad5b).
 - Performance: the first person animation no longer copies the bone names every frame.
 - Performance: the vanilla crossbow is looked up once when checking whether an item is a gun.
 

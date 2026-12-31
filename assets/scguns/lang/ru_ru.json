@@ -47,5 +47,8 @@
   "fire_mode.scguns:semi_automatic": "Полу-автоматический",
   "desc.scguns.pistol": "Пистолет",
   "desc.scguns.rifle": "Винтовка",
-  "desc.scguns.shotgun": "Дробовик"
+  "desc.scguns.shotgun": "Дробовик",
+  "scguns.blueprint.set_recipe": "Задать рецепт",
+  "scguns.blueprint.recipe_set": "Рецепт задан",
+  "scguns.hud.reloading": "Перезарядка..."
 }

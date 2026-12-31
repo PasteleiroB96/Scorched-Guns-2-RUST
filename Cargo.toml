@@ -1,3 +1,6 @@
+# Rust package of Scorched Guns 2 for Horizon: name, version, dependencies and release profile.
+# Linked to: horizon-mod.toml (keep both versions equal), src/lib.rs (entry point).
+
 [package]
 name = "scguns"
 version = "1.0.5"
@@ -7,10 +10,10 @@ publish = true
 [dependencies]
 horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }
 
-# Perfil de release enxuto: binario menor. Nao e preciso para o mod funcionar: se o build falhar ou o Horizon
-# compilar com outro perfil, estas linhas podem ser apagadas sem efeito no jogo.
+# Release profile: built for speed. The mod does not need it: if the build fails or Horizon compiles with
+# another profile, these lines can be removed with no effect in game.
 [profile.release]
-opt-level = "s"
+opt-level = 3
 lto = true
 codegen-units = 1
 strip = true

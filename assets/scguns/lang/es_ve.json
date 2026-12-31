@@ -46,5 +46,9 @@
   "fire_mode.scguns:semi_automatic": "Semi-automático",
   "desc.scguns.pistol": "Pistola",
   "desc.scguns.rifle": "Rifle",
-  "desc.scguns.shotgun": "Escopeta"
+  "desc.scguns.shotgun": "Escopeta",
+  "subtitle.scguns.slap": "Palmada",
+  "scguns.blueprint.set_recipe": "Fijar receta",
+  "scguns.blueprint.recipe_set": "Receta fijada",
+  "scguns.hud.reloading": "Recargando..."
 }

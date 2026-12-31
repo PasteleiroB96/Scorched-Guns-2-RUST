@@ -49,5 +49,6 @@
   "fire_mode.scguns:semi_automatic": "Semi-Automatic",
   "desc.scguns.pistol": "Pistol",
   "desc.scguns.rifle": "Rifle",
-  "desc.scguns.shotgun": "Shotgun"
+  "desc.scguns.shotgun": "Shotgun",
+  "scguns.hud.reloading": "Recarregando..."
 }

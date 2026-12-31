@@ -2,7 +2,7 @@
 
 A port (by now closer to a remake) of **Scorched Guns 2** to **Horizon** (Minecraft Rust Edition, Minecraft 26.4.1).
 
-**Version 1.0.0: the Antique tier.**
+**Version 1.0.5: the Antique tier.**
 
 ## Features
 
@@ -10,7 +10,7 @@ A port (by now closer to a remake) of **Scorched Guns 2** to **Horizon** (Minecr
 - Gun Bench and Antique Blueprint; powder and ball, grapeshot and crafting parts.
 - Real bullets flown by the mod: tracers, bullet holes, headshots (1.5x), shields, falloff, `/tick freeze` support.
 - World reactions: fragile blocks break, iron doors can be forced, bells, targets, TNT, water, candles, stalactites.
-- Skeletons, zombies and pillagers pick up dropped guns and use them.
+- Skeletons, zombies and pillagers pick up dropped guns and use them (with `NoAI` they only hold them).
 - Ammo HUD, five death messages, 13 languages.
 - Gun information in the item tooltip.
 - A starter gun and ammo in the bonus chest.
@@ -92,13 +92,22 @@ Every file in `src/` starts with a summary of what it does and what it is linked
 
 | To change | Look at |
 |---|---|
-| Firing, reloading, bullets, block breaking | `src/guns.rs` |
-| Gun type presets | `src/gun_types.rs` |
-| Mobs / mannequin | `src/guns/mobs.rs`, `mannequin.rs` |
-| Headshots, special interactions | `src/guns/headshot.rs`, `quirks.rs` |
+| Entry point, game hooks | `src/lib.rs` |
+| Gun loading and data | `src/guns/data.rs`, `src/gun_types.rs` |
+| Messages, server tick, world reset | `src/guns.rs` |
+| Client side: aiming, prediction, recoil | `src/guns/client.rs` |
+| Firing and reloading | `src/guns/firing.rs`, `magazine.rs` |
+| Bullet flight, block breaking, tracers | `src/guns/flight.rs`, `src/bullets.rs` |
+| Ammo | `src/guns/ammo.rs` |
+| Headshots, special interactions | `src/guns/headshot.rs`, `quirks.rs`, `seen.rs` |
 | World reactions | `src/guns/world.rs`, `impact.rs` |
-| First person drawing | `src/animation.rs` |
-| HUD, sounds that follow, smoke | `src/guns/hud.rs`, `src/effects.rs` |
+| Mobs and mannequin | `src/guns/mobs.rs`, `mannequin.rs` |
+| HUD and tooltip | `src/guns/hud.rs`, `tooltip.rs` |
+| First person, third person pose, camera | `src/animation.rs`, `poses.rs`, `feel.rs` |
+| Sounds and particles | `src/sounds.rs`, `effects.rs`, `particles.rs` |
+| Gun Bench and Antique Blueprint | `src/bench.rs`, `blueprint.rs`, `blueprint_screen.rs` |
+| Bonus chest | `src/loot.rs` |
+| Shared helpers | `src/math.rs`, `locks.rs` |
 
 ## Install
 
